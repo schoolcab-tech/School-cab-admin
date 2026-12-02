@@ -17,6 +17,10 @@ export type Driver = {
   updated_at: string;
   notification_token: string | null;
   schools_serving: string[] | null;
+  tracking_source?: "phone" | "dashcam" | null;
+  dashcam_imei?: string | null;
+  off_route_meters?: number | null;
+  reminder_lead_minutes?: number | null;
   service_areas?: Array<{ pincode: string }>;
   assigned_students?: Array<{
     student_id: number;
@@ -45,6 +49,10 @@ export type CreateDriverInput = {
   license_number: string;
   vehicle_type: string;
   service_areas: string[];
+  tracking_source?: "phone" | "dashcam";
+  dashcam_imei?: string | null;
+  off_route_meters?: number | null;
+  reminder_lead_minutes?: number | null;
 };
 
 export type UpdateDriverInput = Partial<CreateDriverInput>;
@@ -223,6 +231,14 @@ export const updateDriver = async (id: string, data: UpdateDriverInput) => {
     updateData.license_number = data.license_number;
   if (data.vehicle_type !== undefined)
     updateData.vehicle_type = data.vehicle_type;
+  if (data.tracking_source !== undefined)
+    updateData.tracking_source = data.tracking_source;
+  if (data.dashcam_imei !== undefined)
+    updateData.dashcam_imei = data.dashcam_imei;
+  if (data.off_route_meters !== undefined)
+    updateData.off_route_meters = data.off_route_meters;
+  if (data.reminder_lead_minutes !== undefined)
+    updateData.reminder_lead_minutes = data.reminder_lead_minutes;
 
   const { data: driver, error } = await supabase
     .from("drivers")
