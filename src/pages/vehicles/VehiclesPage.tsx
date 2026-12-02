@@ -303,6 +303,9 @@ function VehiclesContent({
                       <div className="flex items-center gap-2 font-medium">
                         <Car className="h-4 w-4 text-muted-foreground" />
                         {v.cab_number}
+                        <Badge variant="outline">
+                          {v.tracking_source === "dashcam" ? "Dashcam" : "Phone"}
+                        </Badge>
                       </div>
                     </TableCell>
                     <TableCell>

@@ -23,8 +23,40 @@ import {
 } from "@/services/livekitTokenService";
 import { Loader2, Radio, RefreshCw, Video, VideoOff } from "lucide-react";
 import { useAuth } from "@/contexts/auth-context";
+import { supabase } from "@/integrations/supabase/client";
 
 const TOKEN_REFRESH_MS = 55 * 60 * 1000;
+
+async function resolveCabFeed(driverId: number, schoolId: number, role: ReturnType<typeof resolveLiveKitViewerRole>) {
+  const db = supabase as any;
+  const { data: school } = await db
+    .from("schools")
+    .select("livestream_enabled")
+    .eq("school_id", schoolId)
+    .maybeSingle();
+  if (school && school.livestream_enabled === false) {
+    throw new Error("Camera streaming is off for this school.");
+  }
+  const { data: driver } = await db
+    .from("drivers")
+    .select("tracking_source")
+    .eq("driver_id", driverId)
+    .maybeSingle();
+  if (driver?.tracking_source === "dashcam") {
+    const { data: sessionData } = await supabase.auth.getSession();
+    const response = await fetch(
+      `/api/traqcare/vehicle-player?driverId=${driverId}&schoolId=${schoolId}`,
+      { headers: { Authorization: `Bearer ${sessionData.session?.access_token || ""}` } }
+    );
+    const body = await response.json().catch(() => ({}));
+    if (!response.ok || !body.url) {
+      throw new Error(body.error || "Dashcam stream failed");
+    }
+    return { playerUrl: body.url as string, token: null as string | null };
+  }
+  const result = await getAdminLiveKitToken(driverId, schoolId, role);
+  return { playerUrl: null as string | null, token: result.token };
+}
 
 function RemoteDriverVideo() {
   const connectionState = useConnectionState();
@@ -122,6 +154,7 @@ export function LiveStreamTile({
   const { userRole, loading: authLoading } = useAuth();
   const role = resolveLiveKitViewerRole(userRole);
   const [token, setToken] = useState<string | null>(null);
+  const [playerUrl, setPlayerUrl] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const refreshTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -141,14 +174,18 @@ export function LiveStreamTile({
     setLoading(true);
     setError(null);
     try {
-      const result = await getAdminLiveKitToken(driverId, schoolId, role);
+      const result = await resolveCabFeed(driverId, schoolId, role);
+      setPlayerUrl(result.playerUrl);
       setToken(result.token);
       clearRefresh();
-      refreshTimerRef.current = setTimeout(() => {
-        fetchToken();
-      }, TOKEN_REFRESH_MS);
+      if (result.token) {
+        refreshTimerRef.current = setTimeout(() => {
+          fetchToken();
+        }, TOKEN_REFRESH_MS);
+      }
     } catch (err) {
       setToken(null);
+      setPlayerUrl(null);
       setError(err instanceof Error ? err.message : "Failed to connect");
     } finally {
       setLoading(false);
@@ -158,6 +195,7 @@ export function LiveStreamTile({
   const stopWatching = () => {
     clearRefresh();
     setToken(null);
+    setPlayerUrl(null);
     setError(null);
   };
 
@@ -185,7 +223,7 @@ export function LiveStreamTile({
             {tripType ? ` · ${tripType}` : ""}
           </p>
         </div>
-        {token ? (
+        {token || playerUrl ? (
           <Button variant="ghost" size="sm" className="h-7 px-2" onClick={stopWatching}>
             Stop
           </Button>
@@ -202,7 +240,7 @@ export function LiveStreamTile({
         )}
       </CardHeader>
       <CardContent className="p-0">
-        {error && !token ? (
+        {error && !token && !playerUrl ? (
           <div className="flex aspect-video flex-col items-center justify-center gap-2 bg-muted/40 px-3 text-center">
             <VideoOff className="h-6 w-6 text-muted-foreground" />
             <p className="text-xs text-destructive">{error}</p>
@@ -211,10 +249,18 @@ export function LiveStreamTile({
               Retry
             </Button>
           </div>
-        ) : loading && !token ? (
+        ) : loading && !token && !playerUrl ? (
           <div className="flex aspect-video items-center justify-center bg-black">
             <Loader2 className="h-6 w-6 animate-spin text-white/80" />
           </div>
+        ) : playerUrl ? (
+          <iframe
+            src={playerUrl}
+            title={`${driverName} dashcam`}
+            className="aspect-video w-full border-0 bg-black"
+            allow="autoplay; fullscreen; encrypted-media"
+            referrerPolicy="no-referrer"
+          />
         ) : token ? (
           <LiveStreamRoom token={token} onDisconnect={stopWatching} compact />
         ) : (
@@ -251,6 +297,7 @@ export function LiveStreamViewer({
   const role = resolveLiveKitViewerRole(userRole);
   const [open, setOpen] = useState(false);
   const [token, setToken] = useState<string | null>(null);
+  const [playerUrl, setPlayerUrl] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const refreshTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -270,14 +317,18 @@ export function LiveStreamViewer({
     setLoading(true);
     setError(null);
     try {
-      const result = await getAdminLiveKitToken(driverId, schoolId, role);
+      const result = await resolveCabFeed(driverId, schoolId, role);
+      setPlayerUrl(result.playerUrl);
       setToken(result.token);
       clearRefresh();
-      refreshTimerRef.current = setTimeout(() => {
-        fetchToken();
-      }, TOKEN_REFRESH_MS);
+      if (result.token) {
+        refreshTimerRef.current = setTimeout(() => {
+          fetchToken();
+        }, TOKEN_REFRESH_MS);
+      }
     } catch (err) {
       setToken(null);
+      setPlayerUrl(null);
       setError(err instanceof Error ? err.message : "Failed to connect");
     } finally {
       setLoading(false);
@@ -294,9 +345,23 @@ export function LiveStreamViewer({
   const stopWatching = () => {
     clearRefresh();
     setToken(null);
+    setPlayerUrl(null);
     setError(null);
     setOpen(false);
   };
+
+  const mediaReady = Boolean(token || playerUrl);
+  const media = playerUrl ? (
+    <iframe
+      src={playerUrl}
+      title={`${driverName} dashcam`}
+      className="h-[420px] w-full border-0 bg-black"
+      allow="autoplay; fullscreen; encrypted-media"
+      referrerPolicy="no-referrer"
+    />
+  ) : token ? (
+    <LiveStreamRoom token={token} onDisconnect={stopWatching} />
+  ) : null;
 
   useEffect(() => () => clearRefresh(), []);
 
@@ -335,7 +400,7 @@ export function LiveStreamViewer({
               </DialogTitle>
             </DialogHeader>
             <div className="px-4 pb-4">
-              {error && !token ? (
+              {error && !mediaReady ? (
                 <div className="rounded-lg border border-destructive/30 bg-destructive/5 p-6 text-center space-y-3">
                   <p className="text-sm text-destructive">{error}</p>
                   <Button variant="outline" size="sm" onClick={fetchToken}>
@@ -343,8 +408,8 @@ export function LiveStreamViewer({
                     Retry
                   </Button>
                 </div>
-              ) : token ? (
-                <LiveStreamRoom token={token} onDisconnect={stopWatching} />
+              ) : media ? (
+                media
               ) : (
                 <div className="flex h-48 items-center justify-center">
                   <Loader2 className="h-8 w-8 animate-spin text-muted-foreground" />
@@ -364,31 +429,31 @@ export function LiveStreamViewer({
           <Radio className="h-4 w-4 text-red-500" />
           Live cab feed
         </CardTitle>
-        {!token && !loading && (
+        {!mediaReady && !loading && (
           <Button variant="outline" size="sm" onClick={fetchToken}>
             Connect
           </Button>
         )}
-        {token && (
+        {mediaReady && (
           <Button variant="ghost" size="sm" onClick={stopWatching}>
             Stop
           </Button>
         )}
       </CardHeader>
       <CardContent>
-        {error && !token ? (
+        {error && !mediaReady ? (
           <div className="text-center py-8 space-y-3">
             <p className="text-sm text-destructive">{error}</p>
             <Button variant="outline" size="sm" onClick={fetchToken}>
               Retry
             </Button>
           </div>
-        ) : loading && !token ? (
+        ) : loading && !mediaReady ? (
           <div className="flex h-48 items-center justify-center">
             <Loader2 className="h-8 w-8 animate-spin text-muted-foreground" />
           </div>
-        ) : token ? (
-          <LiveStreamRoom token={token} onDisconnect={() => setToken(null)} />
+        ) : media ? (
+          media
         ) : (
           <div className="text-center py-8 text-sm text-muted-foreground">
             Click Connect to watch the driver&apos;s live camera feed (same stream parents see).

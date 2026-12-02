@@ -9,6 +9,7 @@ import {
   FormMessage,
 } from "@/components/ui/form";
 import { Input } from "@/components/ui/input";
+import { Switch } from "@/components/ui/switch";
 import {
   Select,
   SelectContent,
@@ -55,9 +56,28 @@ const formSchema = z.object({
   service_areas_text: z.string().min(1, {
     message: "Provide at least one pincode separated by commas",
   }),
+  tracking_source: z.enum(["phone", "dashcam"]).default("phone"),
+  dashcam_imei: z.string().optional(),
+  off_route_meters: z.string().optional(),
+  reminder_lead_minutes: z.string().optional(),
+}).superRefine((value, ctx) => {
+  if (value.tracking_source === "dashcam" && !value.dashcam_imei?.trim()) {
+    ctx.addIssue({
+      code: z.ZodIssueCode.custom,
+      path: ["dashcam_imei"],
+      message: "Enter the dashcam IMEI",
+    });
+  }
 });
 
 type FormValues = z.infer<typeof formSchema>;
+
+function optionalNumber(value: string | undefined) {
+  const trimmed = value?.trim();
+  if (!trimmed) return null;
+  const parsed = Number(trimmed);
+  return Number.isFinite(parsed) && parsed > 0 ? Math.round(parsed) : null;
+}
 
 interface Props {
   driverId?: string;
@@ -84,6 +104,10 @@ export function DriverSimpleForm({ driverId }: Props) {
       license_number: "",
       vehicle_type: "",
       service_areas_text: "",
+      tracking_source: "phone",
+      dashcam_imei: "",
+      off_route_meters: "",
+      reminder_lead_minutes: "",
     },
   });
 
@@ -103,6 +127,12 @@ export function DriverSimpleForm({ driverId }: Props) {
         license_number: driverData.license_number || "",
         vehicle_type: driverData.vehicle_type || "",
         service_areas_text: serviceAreasText,
+        tracking_source: driverData.tracking_source === "dashcam" ? "dashcam" : "phone",
+        dashcam_imei: driverData.dashcam_imei || "",
+        off_route_meters:
+          driverData.off_route_meters != null ? String(driverData.off_route_meters) : "",
+        reminder_lead_minutes:
+          driverData.reminder_lead_minutes != null ? String(driverData.reminder_lead_minutes) : "",
       });
     }
   }, [driverId, existingDriver, form]);
@@ -121,6 +151,14 @@ export function DriverSimpleForm({ driverId }: Props) {
       license_number: data.license_number,
       vehicle_type: data.vehicle_type,
       service_areas: serviceAreasArray,
+      ...(driverId
+        ? {
+            tracking_source: data.tracking_source,
+            dashcam_imei: data.tracking_source === "dashcam" ? data.dashcam_imei?.trim() || null : null,
+            off_route_meters: optionalNumber(data.off_route_meters),
+            reminder_lead_minutes: optionalNumber(data.reminder_lead_minutes),
+          }
+        : {}),
     } as const;
 
     try {
@@ -306,6 +344,78 @@ export function DriverSimpleForm({ driverId }: Props) {
                 </FormItem>
               )}
             />
+
+            {driverId && (
+              <div className="space-y-4 rounded-lg border p-4">
+                <div>
+                  <h3 className="text-sm font-medium">Location and camera source</h3>
+                  <p className="text-xs text-muted-foreground">
+                    Phone keeps the driver&apos;s GPS and camera. Dashcam uses the device tagged to this cab.
+                    The school live-streaming switch still decides whether anyone can watch.
+                  </p>
+                </div>
+                <FormField
+                  control={form.control}
+                  name="tracking_source"
+                  render={({ field }) => (
+                    <FormItem className="flex items-center justify-between gap-4">
+                      <FormLabel>Use dashcam instead of the phone</FormLabel>
+                      <FormControl>
+                        <Switch
+                          checked={field.value === "dashcam"}
+                          onCheckedChange={(checked) => field.onChange(checked ? "dashcam" : "phone")}
+                        />
+                      </FormControl>
+                    </FormItem>
+                  )}
+                />
+                {form.watch("tracking_source") === "dashcam" && (
+                  <FormField
+                    control={form.control}
+                    name="dashcam_imei"
+                    render={({ field }) => (
+                      <FormItem>
+                        <FormLabel>Dashcam IMEI</FormLabel>
+                        <FormControl>
+                          <Input placeholder="124082278812" {...field} />
+                        </FormControl>
+                        <FormMessage />
+                      </FormItem>
+                    )}
+                  />
+                )}
+                <FormField
+                  control={form.control}
+                  name="off_route_meters"
+                  render={({ field }) => (
+                    <FormItem>
+                      <FormLabel>Off-route distance (meters)</FormLabel>
+                      <FormControl>
+                        <Input placeholder="Leave blank until you set it" {...field} />
+                      </FormControl>
+                      <p className="text-xs text-muted-foreground">
+                        No alert is sent until this distance is saved.
+                      </p>
+                    </FormItem>
+                  )}
+                />
+                <FormField
+                  control={form.control}
+                  name="reminder_lead_minutes"
+                  render={({ field }) => (
+                    <FormItem>
+                      <FormLabel>Driver reminder lead time (minutes)</FormLabel>
+                      <FormControl>
+                        <Input placeholder="Leave blank until you set it" {...field} />
+                      </FormControl>
+                      <p className="text-xs text-muted-foreground">
+                        No reminder is sent until this lead time is saved.
+                      </p>
+                    </FormItem>
+                  )}
+                />
+              </div>
+            )}
           </CardContent>
         </Card>
 

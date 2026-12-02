@@ -1,0 +1,103 @@
+import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
+import { createClient } from "https://esm.sh/@supabase/supabase-js@2.49.1";
+
+const corsHeaders = {
+  "Access-Control-Allow-Origin": "*",
+  "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
+};
+
+function jsonResponse(body: unknown, status = 200) {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: { ...corsHeaders, "Content-Type": "application/json" },
+  });
+}
+
+serve(async (req) => {
+  if (req.method === "OPTIONS") return new Response("ok", { headers: corsHeaders });
+  if (req.method !== "GET" && req.method !== "POST") {
+    return jsonResponse({ error: "Method not allowed" }, 405);
+  }
+
+  const supabaseUrl = Deno.env.get("SUPABASE_URL")!;
+  const anonKey = Deno.env.get("SUPABASE_ANON_KEY")!;
+  const serviceKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
+  const token = Deno.env.get("TRAQCARE_ACCESS_TOKEN");
+  const base = (Deno.env.get("TRAQCARE_BASE_URL") || "https://a1.traqcare.com/v2.12").replace(/\/$/, "");
+  if (!token) return jsonResponse({ error: "TRAQCARE_ACCESS_TOKEN is not set" }, 503);
+
+  const jwt = req.headers.get("Authorization")?.replace(/^Bearer\s+/i, "").trim();
+  if (!jwt) return jsonResponse({ error: "Sign in required" }, 401);
+
+  const url = new URL(req.url);
+  let driverId = Number(url.searchParams.get("driverId"));
+  let schoolId = Number(url.searchParams.get("schoolId"));
+  let studentId = url.searchParams.get("studentId") ? Number(url.searchParams.get("studentId")) : null;
+  if (req.method === "POST") {
+    const body = await req.json().catch(() => ({}));
+    driverId = Number(body.driverId);
+    schoolId = Number(body.schoolId);
+    studentId = body.studentId != null ? Number(body.studentId) : null;
+  }
+  if (!Number.isInteger(driverId) || !Number.isInteger(schoolId)) {
+    return jsonResponse({ error: "driverId and schoolId are required" }, 400);
+  }
+
+  const userClient = createClient(supabaseUrl, anonKey);
+  const admin = createClient(supabaseUrl, serviceKey);
+  const { data: userData, error: userError } = await userClient.auth.getUser(jwt);
+  if (userError || !userData.user) return jsonResponse({ error: "Sign in required" }, 401);
+  const userId = userData.user.id;
+
+  const { data: roles } = await admin.from("user_roles").select("role").eq("user_id", userId);
+  const role = roles?.[0]?.role;
+  let allowed = role === "master_admin" || role === "admin";
+  if (!allowed && role === "school_admin") {
+    const { data: admins } = await admin
+      .from("school_admins")
+      .select("school_admin_id")
+      .eq("user_id", userId)
+      .eq("school_id", schoolId)
+      .eq("is_active", true);
+    allowed = Boolean(admins?.length);
+  }
+  if (!allowed && Number.isInteger(studentId)) {
+    const { data: student } = await admin
+      .from("students")
+      .select("user_id, school_id")
+      .eq("student_id", studentId)
+      .maybeSingle();
+    allowed = student?.user_id === userId && Number(student.school_id) === schoolId;
+  }
+  if (!allowed) return jsonResponse({ error: "Dashcam access denied" }, 403);
+
+  const { data: school } = await admin
+    .from("schools")
+    .select("livestream_enabled")
+    .eq("school_id", schoolId)
+    .maybeSingle();
+  if (!school?.livestream_enabled) {
+    return jsonResponse({ error: "Camera streaming is off for this school" }, 403);
+  }
+
+  const { data: driver } = await admin
+    .from("drivers")
+    .select("tracking_source, dashcam_imei, schools_serving")
+    .eq("driver_id", driverId)
+    .maybeSingle();
+  if (!driver || driver.tracking_source !== "dashcam" || !driver.dashcam_imei) {
+    return jsonResponse({ error: "This vehicle is not using a dashcam" }, 404);
+  }
+  const serves = Array.isArray(driver.schools_serving) && driver.schools_serving.map(Number).includes(schoolId);
+  if (!serves) return jsonResponse({ error: "Dashcam access denied" }, 403);
+
+  const playerUrl = `https://video.traqcare.com/?${new URLSearchParams({
+    token,
+    deviceId: driver.dashcam_imei,
+    layout: "2",
+    autoPlay: "true",
+    wsUrl: "wss://ws.traqcare.com",
+    apiUrl: base,
+  }).toString()}`;
+  return jsonResponse({ url: playerUrl });
+});

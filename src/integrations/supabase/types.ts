@@ -546,6 +546,8 @@ export type Database = {
           speed: number | null
           status: string | null
           updated_at: string | null
+          location_source: string
+          camera_online: boolean | null
         }
         Insert: {
           accuracy?: number | null
@@ -561,6 +563,8 @@ export type Database = {
           speed?: number | null
           status?: string | null
           updated_at?: string | null
+          location_source?: string
+          camera_online?: boolean | null
         }
         Update: {
           accuracy?: number | null
@@ -576,6 +580,8 @@ export type Database = {
           speed?: number | null
           status?: string | null
           updated_at?: string | null
+          location_source?: string
+          camera_online?: boolean | null
         }
         Relationships: [
           {
@@ -774,6 +780,11 @@ export type Database = {
           user_id: string
           vehicle_type: string
           verification_date: string | null
+          tracking_source: string
+          dashcam_imei: string | null
+          off_route_meters: number | null
+          reminder_lead_minutes: number | null
+          camera_offline_since: string | null
         }
         Insert: {
           avg_rating?: number | null
@@ -792,6 +803,11 @@ export type Database = {
           user_id: string
           vehicle_type: string
           verification_date?: string | null
+          tracking_source?: string
+          dashcam_imei?: string | null
+          off_route_meters?: number | null
+          reminder_lead_minutes?: number | null
+          camera_offline_since?: string | null
         }
         Update: {
           avg_rating?: number | null
@@ -810,6 +826,11 @@ export type Database = {
           user_id?: string
           vehicle_type?: string
           verification_date?: string | null
+          tracking_source?: string
+          dashcam_imei?: string | null
+          off_route_meters?: number | null
+          reminder_lead_minutes?: number | null
+          camera_offline_since?: string | null
         }
         Relationships: []
       }

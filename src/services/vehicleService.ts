@@ -19,6 +19,8 @@ export type Vehicle = {
   last_seen_at: string | null;
   battery_level: number | null;
   is_tracking_enabled: boolean;
+  tracking_source: "phone" | "dashcam";
+  dashcam_imei: string | null;
   // Derived
   is_live: boolean;
 };
@@ -42,7 +44,7 @@ export async function getAllVehicles(opts?: {
   let driversQuery = db
     .from("drivers")
     .select(
-      "driver_id, name, phone, cab_number, vehicle_type, cab_capacity, license_number, is_verified, schools_serving"
+      "driver_id, name, phone, cab_number, vehicle_type, cab_capacity, license_number, is_verified, schools_serving, tracking_source, dashcam_imei"
     )
     .order("name", { ascending: true });
 
@@ -102,6 +104,8 @@ export async function getAllVehicles(opts?: {
       last_seen_at: lastSeen,
       battery_level: loc?.battery_level != null ? Number(loc.battery_level) : null,
       is_tracking_enabled: trackingEnabled,
+      tracking_source: d.tracking_source === "dashcam" ? "dashcam" : "phone",
+      dashcam_imei: d.dashcam_imei || null,
       is_live: isLive,
     };
   });
