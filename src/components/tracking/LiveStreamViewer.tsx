@@ -42,17 +42,19 @@ async function resolveCabFeed(driverId: number, schoolId: number, role: ReturnTy
     .select("tracking_source")
     .eq("driver_id", driverId)
     .maybeSingle();
-  if (driver?.tracking_source === "dashcam") {
+  if (driver?.tracking_source !== "phone") {
     const { data: sessionData } = await supabase.auth.getSession();
     const response = await fetch(
       `/api/traqcare/vehicle-player?driverId=${driverId}&schoolId=${schoolId}`,
       { headers: { Authorization: `Bearer ${sessionData.session?.access_token || ""}` } }
     );
     const body = await response.json().catch(() => ({}));
-    if (!response.ok || !body.url) {
+    if (response.ok && body.url) {
+      return { playerUrl: body.url as string, token: null as string | null };
+    }
+    if (driver?.tracking_source === "dashcam") {
       throw new Error(body.error || "Dashcam stream failed");
     }
-    return { playerUrl: body.url as string, token: null as string | null };
   }
   const result = await getAdminLiveKitToken(driverId, schoolId, role);
   return { playerUrl: null as string | null, token: result.token };

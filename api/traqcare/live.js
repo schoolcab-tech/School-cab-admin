@@ -3,31 +3,28 @@ export default async function handler(req, res) {
     res.status(405).json({ error: "Method not allowed" });
     return;
   }
+  const result = await dashcamLivePayload({
+    key: process.env.TRAQCARE_API_KEY,
+    imei: process.env.TRAQCARE_IMEI || "124082278812",
+    base: process.env.TRAQCARE_BASE_URL || "https://a1.traqcare.com/v2.12",
+  });
+  res.status(result.status).json(result.body);
+}
 
-  const token = process.env.TRAQCARE_ACCESS_TOKEN;
-  const imei = process.env.TRAQCARE_IMEI || "124082278812";
-  const base = (process.env.TRAQCARE_BASE_URL || "https://a1.traqcare.com/v2.12").replace(/\/$/, "");
-
-  if (!token) {
-    res.status(503).json({ error: "TRAQCARE_ACCESS_TOKEN is not set" });
-    return;
-  }
-
+export async function dashcamLivePayload({ key, imei, base }) {
+  if (!key) return { status: 503, body: { error: "TRAQCARE_API_KEY is not set" } };
   try {
     const upstream = await fetch(
-      `${base}/tracking/live-data?imeis=${encodeURIComponent(imei)}`,
-      {
-        headers: {
-          Accept: "application/json",
-          Authorization: `Bearer ${token}`,
-        },
-      }
+      `${base.replace(/\/$/, "")}/tracking/live?key=${encodeURIComponent(key)}`,
+      { headers: { Accept: "application/json" } }
     );
-    const body = await upstream.text();
-    res.status(upstream.status);
-    res.setHeader("Content-Type", "application/json");
-    res.send(body);
+    const body = await upstream.json().catch(() => ({}));
+    if (!upstream.ok) {
+      return { status: upstream.status, body: { error: body.message || "Traqcare request failed" } };
+    }
+    const row = (body.data || []).find((item) => String(item.deviceId) === String(imei));
+    return { status: 200, body: { trackingData: row ? [row] : [] } };
   } catch {
-    res.status(502).json({ error: "Traqcare request failed" });
+    return { status: 502, body: { error: "Traqcare request failed" } };
   }
 }

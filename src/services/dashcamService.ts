@@ -43,6 +43,7 @@ type LiveRow = {
   externalVolt?: number;
   satCount?: number;
   odometer?: number;
+  cumulativeDistance?: number;
   todayDistance?: number;
   aiData?: {
     alarmName?: string;
@@ -122,8 +123,8 @@ export async function getDashcamLive(): Promise<DashcamFix> {
     address: row.address || "Address not available",
     acc: Boolean(row.acc),
     power: Boolean(row.power),
-    gps: Boolean(row.gps),
-    hasFix: Boolean(row.hasFix),
+    gps: row.gps ?? true,
+    hasFix: row.hasFix ?? true,
     vehicleStatus: row.vehicleStatus || "",
     serverTime: row.serverTime || "",
     deviceTime: row.deviceTime || "",
@@ -132,7 +133,7 @@ export async function getDashcamLive(): Promise<DashcamFix> {
     alarmLevel: row.aiData?.alarmLevel ?? null,
     externalVolt: row.externalVolt ?? null,
     satCount: row.satCount ?? null,
-    odometer: row.odometer ?? null,
+    odometer: row.odometer ?? row.cumulativeDistance ?? null,
     todayDistance: row.todayDistance ?? null,
   };
 }
