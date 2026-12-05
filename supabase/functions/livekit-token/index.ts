@@ -115,7 +115,7 @@ serve(async (req) => {
     if (role === "driver") {
       const { data: driver, error: driverError } = await adminClient
         .from("drivers")
-        .select("driver_id, user_id")
+        .select("driver_id, user_id, tracking_source")
         .eq("driver_id", driverId)
         .maybeSingle();
 
@@ -128,6 +128,14 @@ serve(async (req) => {
       if (!driver || driver.user_id !== user.id) {
         console.warn(`[livekit-token][${reqId}] ✗ driver auth mismatch — driver row found=${!!driver} user_id in DB=${driver?.user_id} logged-in user=${user.id}`);
         return jsonResponse({ error: "Not authorized as this driver" }, 403);
+      }
+
+      if (driver.tracking_source === "dashcam") {
+        console.log(`[livekit-token][${reqId}] dashcam cab — refusing phone camera publish`);
+        return jsonResponse(
+          { error: "This cab uses the dashcam, not the phone camera" },
+          403
+        );
       }
 
       identity = `driver-${driverId}`;

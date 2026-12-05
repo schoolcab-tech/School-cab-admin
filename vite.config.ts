@@ -4,23 +4,11 @@ import path from "path";
 import { componentTagger } from "lovable-tagger";
 import { dashcamPlayerPayload } from "./api/traqcare/player.js";
 import { vehiclePlayerPayload } from "./api/traqcare/vehicle-player.js";
-import { runVehicleSync } from "./api/traqcare/sync.js";
+import { dashcamLivePayload } from "./api/traqcare/live.js";
 
 function traqcareLivePlugin(env: Record<string, string>): Plugin {
   const handler: Connect.NextHandleFunction = async (req, res, next) => {
     const requestUrl = req.url ?? "";
-    if (requestUrl.startsWith("/api/traqcare/sync")) {
-      const result = await runVehicleSync({
-        serviceKey: env.SUPABASE_SERVICE_ROLE_KEY,
-        token: env.TRAQCARE_ACCESS_TOKEN,
-        base: env.TRAQCARE_BASE_URL || "https://a1.traqcare.com/v2.12",
-      });
-      res.statusCode = result.status;
-      res.setHeader("Content-Type", "application/json");
-      res.end(JSON.stringify(result.body));
-      return;
-    }
-
     if (requestUrl.startsWith("/api/traqcare/vehicle-player")) {
       if (req.method !== "GET") {
         res.statusCode = 405;
@@ -76,35 +64,14 @@ function traqcareLivePlugin(env: Record<string, string>): Plugin {
       return;
     }
 
-    const token = env.TRAQCARE_ACCESS_TOKEN;
-    const imei = env.TRAQCARE_IMEI || "124082278812";
-    const base = (env.TRAQCARE_BASE_URL || "https://a1.traqcare.com/v2.12").replace(/\/$/, "");
-    if (!token) {
-      res.statusCode = 503;
-      res.setHeader("Content-Type", "application/json");
-      res.end(JSON.stringify({ error: "TRAQCARE_ACCESS_TOKEN is not set" }));
-      return;
-    }
-
-    try {
-      const upstream = await fetch(
-        `${base}/tracking/live-data?imeis=${encodeURIComponent(imei)}`,
-        {
-          headers: {
-            Accept: "application/json",
-            Authorization: `Bearer ${token}`,
-          },
-        }
-      );
-      const body = await upstream.text();
-      res.statusCode = upstream.status;
-      res.setHeader("Content-Type", "application/json");
-      res.end(body);
-    } catch {
-      res.statusCode = 502;
-      res.setHeader("Content-Type", "application/json");
-      res.end(JSON.stringify({ error: "Traqcare request failed" }));
-    }
+    const result = await dashcamLivePayload({
+      key: env.TRAQCARE_API_KEY,
+      imei: env.TRAQCARE_IMEI || "124082278812",
+      base: env.TRAQCARE_BASE_URL || "https://a1.traqcare.com/v2.12",
+    });
+    res.statusCode = result.status;
+    res.setHeader("Content-Type", "application/json");
+    res.end(JSON.stringify(result.body));
   };
 
   return {
