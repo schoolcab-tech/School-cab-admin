@@ -35,11 +35,11 @@ const db = {
     const text = await response.text();
     return text ? JSON.parse(text) : null;
   },
-  async rpc(name: string): Promise<any> {
+  async rpc(name: string, args: Record<string, unknown> = {}): Promise<any> {
     const response = await fetch(`${supabaseUrl}/rest/v1/rpc/${name}`, {
       method: "POST",
       headers,
-      body: "{}",
+      body: JSON.stringify(args),
     });
     if (!response.ok) throw new Error(`${name}: ${await response.text()}`);
     return response.json();
@@ -56,7 +56,11 @@ function json(body: unknown, status = 200) {
 serve(async (req) => {
   if (req.method !== "POST" && req.method !== "GET") return json({ error: "Method not allowed" }, 405);
 
-  let config: { api_key: string | null; sync_secret: string | null };
+  let config: {
+    api_key: string | null;
+    sync_secret: string | null;
+    providers?: { slug: string; gps_base_url: string; api_key: string | null }[];
+  };
   try {
     config = await db.rpc("traqcare_sync_config");
   } catch (error) {
@@ -65,12 +69,17 @@ serve(async (req) => {
   if (!config.sync_secret || req.headers.get("x-sync-secret") !== config.sync_secret) {
     return json({ error: "Unauthorized" }, 401);
   }
-  if (!config.api_key) return json({ error: "Traqcare API key is not stored in Vault" }, 503);
+  const providers = (config.providers || []).filter((provider) => provider.api_key);
+  if (providers.length === 0 && config.api_key) {
+    providers.push({ slug: "traqcare", gps_base_url: traqcareBase, api_key: config.api_key });
+  }
+  if (providers.length === 0) return json({ error: "Traqcare API key is not stored in Vault" }, 503);
 
   try {
-    const fixes = await ingestDashcamFixes(config.api_key);
+    const fixes = await ingestDashcamFixes(providers);
+    const proximity = await reevaluateDashcamProximity();
     const alerts = await evaluateAlerts();
-    return json({ fixes, alerts });
+    return json({ fixes, proximity, alerts });
   } catch (error) {
     const message = error instanceof Error ? error.message : "Vehicle sync failed";
     console.error("[traqcare-sync]", message);
@@ -78,20 +87,28 @@ serve(async (req) => {
   }
 });
 
-async function ingestDashcamFixes(apiKey: string) {
+async function ingestDashcamFixes(
+  providers: { slug: string; gps_base_url: string; api_key: string | null }[]
+) {
   const drivers = await db.get(
-    "drivers?select=driver_id,dashcam_imei,camera_offline_since&tracking_source=eq.dashcam&dashcam_imei=not.is.null"
+    "drivers?select=driver_id,dashcam_imei,camera_offline_since,tracking_provider&tracking_source=eq.dashcam&dashcam_imei=not.is.null"
   );
   if (drivers.length === 0) return 0;
 
-  const response = await fetch(`${traqcareBase}/tracking/live?key=${encodeURIComponent(apiKey)}`, {
-    headers: { Accept: "application/json" },
-  });
-  if (!response.ok) throw new Error(`Traqcare live ${response.status}`);
-  const payload = await response.json();
-  const byImei = new Map<string, Row>();
-  for (const row of payload.data || []) {
-    if (row.deviceId) byImei.set(String(row.deviceId), row);
+  const positionsByProvider = new Map<string, Map<string, Row>>();
+  for (const provider of providers) {
+    if (!provider.api_key) continue;
+    const base = (provider.gps_base_url || traqcareBase).replace(/\/$/, "");
+    const response = await fetch(`${base}/tracking/live?key=${encodeURIComponent(provider.api_key)}`, {
+      headers: { Accept: "application/json" },
+    });
+    if (!response.ok) throw new Error(`Traqcare live ${provider.slug} ${response.status}`);
+    const payload = await response.json();
+    const byImei = new Map<string, Row>();
+    for (const row of payload.data || []) {
+      if (row.deviceId) byImei.set(String(row.deviceId), row);
+    }
+    positionsByProvider.set(provider.slug, byImei);
   }
 
   const ids = drivers.map((driver) => driver.driver_id).join(",");
@@ -100,7 +117,8 @@ async function ingestDashcamFixes(apiKey: string) {
 
   let fixes = 0;
   for (const driver of drivers) {
-    const row = byImei.get(String(driver.dashcam_imei));
+    const slug = driver.tracking_provider || "traqcare";
+    const row = positionsByProvider.get(slug)?.get(String(driver.dashcam_imei));
     const hasPosition = row && row.lat != null && row.lng != null && row.serverTime;
     const cameraOnline = Boolean(hasPosition && isFresh(row!.serverTime, CAMERA_FRESH_SECONDS) && row!.power !== false);
 
@@ -145,6 +163,74 @@ async function ingestDashcamFixes(apiKey: string) {
     }
   }
   return fixes;
+}
+
+// Re-apply the current dashcam coordinate so proximity_on_driver_location runs
+// even when Traqcare has not sent a new point. That trigger marks a student
+// present inside 150 m and sends the 10, 5, and 2 minute alerts.
+async function reevaluateDashcamProximity() {
+  const trips = await db.get(
+    "trip_sessions?select=trip_session_id,driver_id,trip_type,is_return_journey&status=in.(started,in_progress)"
+  );
+  const locations = await db.get(
+    "driver_locations?select=driver_id,latitude,longitude,last_seen_at,location_source&location_source=eq.dashcam"
+  );
+  const locationById = new Map(locations.map((row) => [row.driver_id, row]));
+  let checked = 0;
+  for (const trip of trips) {
+    const location = locationById.get(trip.driver_id);
+    if (!location || location.latitude == null || location.longitude == null) continue;
+    if (!isFresh(location.last_seen_at, 180)) continue;
+    const studentEtas = await sequentialEtas(trip, location);
+    await db.send(`driver_locations?driver_id=eq.${trip.driver_id}`, "PATCH", {
+      latitude: location.latitude,
+      student_etas: studentEtas,
+    });
+    checked += 1;
+  }
+  return checked;
+}
+
+async function sequentialEtas(trip: Row, location: Row) {
+  const returning = returnTrip(trip);
+  const rows = await db.get(
+    `trip_students?select=student_id,pickup_status,drop_status,pickup_order,drop_order,pickup_latitude,pickup_longitude,drop_latitude,drop_longitude,students(pickup_latitude,pickup_longitude)&trip_session_id=eq.${trip.trip_session_id}`
+  );
+  const pending = rows
+    .filter((row) => {
+      const status = returning ? row.drop_status : row.pickup_status;
+      return !["picked_up", "dropped", "dropped_off", "absent", "cancelled"].includes(status);
+    })
+    .sort((a, b) => {
+      const ao = returning ? a.drop_order : a.pickup_order;
+      const bo = returning ? b.drop_order : b.pickup_order;
+      return (ao ?? 999) - (bo ?? 999);
+    });
+  const etas: Record<string, number> = {};
+  let cumulative = 0;
+  let prevLat = Number(location.latitude);
+  let prevLng = Number(location.longitude);
+  for (const row of pending) {
+    const student = row.students || {};
+    const lat = Number(
+      returning
+        ? row.drop_latitude ?? student.pickup_latitude ?? row.pickup_latitude
+        : row.pickup_latitude ?? student.pickup_latitude
+    );
+    const lng = Number(
+      returning
+        ? row.drop_longitude ?? student.pickup_longitude ?? row.pickup_longitude
+        : row.pickup_longitude ?? student.pickup_longitude
+    );
+    if (!Number.isFinite(lat) || !Number.isFinite(lng)) continue;
+    const roadKm = (distanceMeters(prevLat, prevLng, lat, lng) / 1000) * 1.4;
+    cumulative += Math.round((roadKm / 30) * 60);
+    etas[String(row.student_id)] = Math.max(cumulative, 1);
+    cumulative += 2;
+    prevLat = lat;
+    prevLng = lng;
+  }
+  return etas;
 }
 
 // Drop-off and pickup arrival notices come from proximity_on_driver_location on the

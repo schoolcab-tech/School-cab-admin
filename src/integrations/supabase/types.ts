@@ -781,6 +781,7 @@ export type Database = {
           vehicle_type: string
           verification_date: string | null
           tracking_source: string
+          tracking_provider: string | null
           dashcam_imei: string | null
           off_route_meters: number | null
           reminder_lead_minutes: number | null
@@ -804,6 +805,7 @@ export type Database = {
           vehicle_type: string
           verification_date?: string | null
           tracking_source?: string
+          tracking_provider?: string | null
           dashcam_imei?: string | null
           off_route_meters?: number | null
           reminder_lead_minutes?: number | null
@@ -827,6 +829,7 @@ export type Database = {
           vehicle_type?: string
           verification_date?: string | null
           tracking_source?: string
+          tracking_provider?: string | null
           dashcam_imei?: string | null
           off_route_meters?: number | null
           reminder_lead_minutes?: number | null

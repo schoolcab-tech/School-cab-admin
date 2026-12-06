@@ -18,6 +18,7 @@ export type Driver = {
   notification_token: string | null;
   schools_serving: string[] | null;
   tracking_source?: "phone" | "dashcam" | null;
+  tracking_provider?: string | null;
   dashcam_imei?: string | null;
   off_route_meters?: number | null;
   reminder_lead_minutes?: number | null;
@@ -50,6 +51,7 @@ export type CreateDriverInput = {
   vehicle_type: string;
   service_areas: string[];
   tracking_source?: "phone" | "dashcam";
+  tracking_provider?: string | null;
   dashcam_imei?: string | null;
   off_route_meters?: number | null;
   reminder_lead_minutes?: number | null;
@@ -233,6 +235,8 @@ export const updateDriver = async (id: string, data: UpdateDriverInput) => {
     updateData.vehicle_type = data.vehicle_type;
   if (data.tracking_source !== undefined)
     updateData.tracking_source = data.tracking_source;
+  if (data.tracking_provider !== undefined)
+    updateData.tracking_provider = data.tracking_provider;
   if (data.dashcam_imei !== undefined)
     updateData.dashcam_imei = data.dashcam_imei;
   if (data.off_route_meters !== undefined)

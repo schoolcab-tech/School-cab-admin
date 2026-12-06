@@ -57,6 +57,7 @@ const formSchema = z.object({
     message: "Provide at least one pincode separated by commas",
   }),
   tracking_source: z.enum(["phone", "dashcam"]).default("phone"),
+  tracking_provider: z.enum(["traqcare", "traqcare-knavigo"]).default("traqcare"),
   dashcam_imei: z.string().optional(),
   off_route_meters: z.string().optional(),
   reminder_lead_minutes: z.string().optional(),
@@ -105,6 +106,7 @@ export function DriverSimpleForm({ driverId }: Props) {
       vehicle_type: "",
       service_areas_text: "",
       tracking_source: "phone",
+      tracking_provider: "traqcare",
       dashcam_imei: "",
       off_route_meters: "",
       reminder_lead_minutes: "",
@@ -128,6 +130,8 @@ export function DriverSimpleForm({ driverId }: Props) {
         vehicle_type: driverData.vehicle_type || "",
         service_areas_text: serviceAreasText,
         tracking_source: driverData.tracking_source === "dashcam" ? "dashcam" : "phone",
+        tracking_provider:
+          driverData.tracking_provider === "traqcare-knavigo" ? "traqcare-knavigo" : "traqcare",
         dashcam_imei: driverData.dashcam_imei || "",
         off_route_meters:
           driverData.off_route_meters != null ? String(driverData.off_route_meters) : "",
@@ -154,6 +158,7 @@ export function DriverSimpleForm({ driverId }: Props) {
       ...(driverId
         ? {
             tracking_source: data.tracking_source,
+            tracking_provider: data.tracking_source === "dashcam" ? data.tracking_provider : null,
             dashcam_imei: data.tracking_source === "dashcam" ? data.dashcam_imei?.trim() || null : null,
             off_route_meters: optionalNumber(data.off_route_meters),
             reminder_lead_minutes: optionalNumber(data.reminder_lead_minutes),
@@ -369,6 +374,29 @@ export function DriverSimpleForm({ driverId }: Props) {
                     </FormItem>
                   )}
                 />
+                {form.watch("tracking_source") === "dashcam" && (
+                  <FormField
+                    control={form.control}
+                    name="tracking_provider"
+                    render={({ field }) => (
+                      <FormItem>
+                        <FormLabel>Dashcam account</FormLabel>
+                        <Select onValueChange={field.onChange} value={field.value}>
+                          <FormControl>
+                            <SelectTrigger>
+                              <SelectValue placeholder="Choose the account" />
+                            </SelectTrigger>
+                          </FormControl>
+                          <SelectContent>
+                            <SelectItem value="traqcare">Traqcare</SelectItem>
+                            <SelectItem value="traqcare-knavigo">Traqcare KNavigo</SelectItem>
+                          </SelectContent>
+                        </Select>
+                        <FormMessage />
+                      </FormItem>
+                    )}
+                  />
+                )}
                 {form.watch("tracking_source") === "dashcam" && (
                   <FormField
                     control={form.control}
