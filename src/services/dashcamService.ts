@@ -84,14 +84,22 @@ export type DashcamCab = {
 };
 
 export async function listDashcamCabs(): Promise<DashcamCab[]> {
-  const { data, error } = await supabase
-    .from("drivers")
-    .select("driver_id, name, cab_number, dashcam_imei, tracking_provider, schools_serving")
+  const db = supabase as any;
+  const { data, error } = await db
+    .from("vehicles")
+    .select(
+      "cab_number, dashcam_imei, tracking_provider, driver_id, drivers!vehicles_driver_id_fkey(name, schools_serving, deleted_at)"
+    )
     .eq("tracking_source", "dashcam")
-    .not("dashcam_imei", "is", null);
+    .not("dashcam_imei", "is", null)
+    .not("driver_id", "is", null)
+    .is("deleted_at", null);
   if (error) throw error;
-  const rows = data || [];
-  const ids = rows.map((row) => row.driver_id);
+  const rows = (data || []).filter((row: any) => {
+    const driver = Array.isArray(row.drivers) ? row.drivers[0] : row.drivers;
+    return driver && !driver.deleted_at;
+  });
+  const ids = rows.map((row: any) => row.driver_id);
   const locations = ids.length
     ? (
         await supabase
@@ -101,12 +109,13 @@ export async function listDashcamCabs(): Promise<DashcamCab[]> {
       ).data || []
     : [];
   const locationById = new Map(locations.map((row) => [row.driver_id, row]));
-  return rows.map((row) => {
+  return rows.map((row: any) => {
+    const driver = Array.isArray(row.drivers) ? row.drivers[0] : row.drivers;
     const location = locationById.get(row.driver_id);
-    const schools = Array.isArray(row.schools_serving) ? row.schools_serving.map(Number) : [];
+    const schools = Array.isArray(driver?.schools_serving) ? driver.schools_serving.map(Number) : [];
     return {
       driverId: row.driver_id,
-      name: row.name || row.cab_number,
+      name: driver?.name || row.cab_number,
       cabNumber: row.cab_number,
       imei: row.dashcam_imei || "",
       provider: row.tracking_provider || "traqcare",

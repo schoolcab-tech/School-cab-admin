@@ -11,3 +11,6 @@ verify_jwt = false
 
 [functions.traqcare-sync]
 verify_jwt = false
+
+[functions.parent-calling-dialer]
+verify_jwt = false

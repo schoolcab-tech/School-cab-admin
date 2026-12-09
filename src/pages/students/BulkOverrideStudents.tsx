@@ -213,7 +213,7 @@ function BulkOverrideContent() {
             Bulk Student Override
           </h1>
           <p className="text-muted-foreground">
-            Override driver assignments and fares for multiple students at once
+            Override driver assignments, fares, and pickup or drop times for multiple students at once
           </p>
         </div>
       </div>
@@ -228,11 +228,14 @@ function BulkOverrideContent() {
             <li>Fill in <strong>student_name</strong>, <strong>phone_number</strong>, and select <strong>school</strong> from dropdown</li>
             <li>Select <strong>new_driver</strong> from dropdown (leave blank to skip)</li>
             <li>Enter <strong>new_fare</strong> if you want to override the fare (leave blank to skip)</li>
+            <li>Enter <strong>new_pickup_time</strong> and <strong>new_drop_time</strong> as HH:MM (leave blank to skip). Example: 07:30 and 14:00</li>
             <li>Upload, validate, and process</li>
           </ol>
           <p className="mt-3 text-xs text-muted-foreground">
             Students are identified by <strong>name + phone + school</strong> combination.
             Only non-blank columns are overridden — blank columns are left unchanged.
+            Pickup and drop times update the student profile and any confirmed booking.
+            Current times are listed on the Students sheet of the template.
           </p>
         </AlertDescription>
       </Alert>
@@ -315,6 +318,8 @@ function BulkOverrideContent() {
                       <TableHead>School</TableHead>
                       <TableHead>New Driver</TableHead>
                       <TableHead>New Fare</TableHead>
+                      <TableHead>Pickup</TableHead>
+                      <TableHead>Drop</TableHead>
                       <TableHead>Status</TableHead>
                     </TableRow>
                   </TableHeader>
@@ -329,6 +334,24 @@ function BulkOverrideContent() {
                           <TableCell>{row._school_display || '—'}</TableCell>
                           <TableCell>{row._driver_display || <span className="text-muted-foreground">—</span>}</TableCell>
                           <TableCell>{row.new_fare !== null ? `₹${row.new_fare}` : <span className="text-muted-foreground">—</span>}</TableCell>
+                          <TableCell>
+                            {row._pickup_time_invalid ? (
+                              <span className="text-destructive">{row._pickup_time_display}</span>
+                            ) : row.new_pickup_time ? (
+                              row.new_pickup_time.slice(0, 5)
+                            ) : (
+                              <span className="text-muted-foreground">—</span>
+                            )}
+                          </TableCell>
+                          <TableCell>
+                            {row._drop_time_invalid ? (
+                              <span className="text-destructive">{row._drop_time_display}</span>
+                            ) : row.new_drop_time ? (
+                              row.new_drop_time.slice(0, 5)
+                            ) : (
+                              <span className="text-muted-foreground">—</span>
+                            )}
+                          </TableCell>
                           <TableCell>
                             {row._matched ? (
                               <Badge variant="outline" className="text-green-600 border-green-300">
@@ -390,7 +413,7 @@ function BulkOverrideContent() {
         <Card>
           <CardHeader>
             <CardTitle>Processing Overrides</CardTitle>
-            <CardDescription>Updating driver assignments and fares...</CardDescription>
+            <CardDescription>Updating driver assignments, fares, and pickup or drop times...</CardDescription>
           </CardHeader>
           <CardContent className="space-y-4">
             <Progress value={uploadProgress} />

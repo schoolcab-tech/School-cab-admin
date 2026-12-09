@@ -81,16 +81,26 @@ serve(async (req) => {
 
   const { data: driver } = await admin
     .from("drivers")
-    .select("tracking_source, dashcam_imei, schools_serving, tracking_provider")
+    .select("schools_serving, tracking_source, dashcam_imei, tracking_provider")
     .eq("driver_id", driverId)
     .maybeSingle();
-  if (!driver || driver.tracking_source !== "dashcam" || !driver.dashcam_imei) {
+  const { data: vehicle, error: vehicleError } = await admin
+    .from("vehicles")
+    .select("tracking_source, dashcam_imei, tracking_provider")
+    .eq("driver_id", driverId)
+    .is("deleted_at", null)
+    .maybeSingle();
+  const device = !vehicleError && vehicle ? vehicle : driver;
+  const trackingSource = device?.tracking_source;
+  const imei = device?.dashcam_imei;
+  const provider = device?.tracking_provider;
+  if (!driver || trackingSource !== "dashcam" || !imei) {
     return jsonResponse({ error: "This vehicle is not using a dashcam" }, 404);
   }
   const serves = Array.isArray(driver.schools_serving) && driver.schools_serving.map(Number).includes(schoolId);
   if (!serves) return jsonResponse({ error: "Dashcam access denied" }, 403);
 
-  const slug = driver.tracking_provider || "traqcare";
+  const slug = provider || "traqcare";
   const { data: playerConfig } = await admin.rpc("tracking_player_config", { p_slug: slug });
   const token = playerConfig?.video_token || (slug === "traqcare" ? fallbackToken : null);
   const base = (playerConfig?.gps_base_url || fallbackBase).replace(/\/$/, "");
@@ -102,7 +112,7 @@ serve(async (req) => {
 
   const playerUrl = `${playerBase}/?${new URLSearchParams({
     token,
-    deviceId: driver.dashcam_imei,
+    deviceId: imei,
     layout: "2",
     autoPlay: "true",
     wsUrl,

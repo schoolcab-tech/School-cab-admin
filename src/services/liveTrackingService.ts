@@ -774,9 +774,10 @@ export async function getDriverOperationsOverview(opts?: {
   const driverIdSet = opts?.driverIds?.length
     ? new Set(opts.driverIds)
     : null;
-  const filteredVehicles = driverIdSet
-    ? vehicles.filter((v) => driverIdSet.has(v.driver_id))
-    : vehicles;
+  const filteredVehicles = vehicles.filter(
+    (v): v is typeof v & { driver_id: number } =>
+      v.driver_id != null && (driverIdSet == null || driverIdSet.has(v.driver_id))
+  );
 
   const schoolIds = [
     ...new Set(

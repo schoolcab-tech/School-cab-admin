@@ -90,10 +90,10 @@ serve(async (req) => {
 async function ingestDashcamFixes(
   providers: { slug: string; gps_base_url: string; api_key: string | null }[]
 ) {
-  const drivers = await db.get(
-    "drivers?select=driver_id,dashcam_imei,camera_offline_since,tracking_provider&tracking_source=eq.dashcam&dashcam_imei=not.is.null"
+  const vehicles = await db.get(
+    "vehicles?select=vehicle_id,driver_id,dashcam_imei,camera_offline_since,tracking_provider&tracking_source=eq.dashcam&dashcam_imei=not.is.null&driver_id=not.is.null&deleted_at=is.null"
   );
-  if (drivers.length === 0) return 0;
+  if (vehicles.length === 0) return 0;
 
   const positionsByProvider = new Map<string, Map<string, Row>>();
   for (const provider of providers) {
@@ -111,18 +111,18 @@ async function ingestDashcamFixes(
     positionsByProvider.set(provider.slug, byImei);
   }
 
-  const ids = drivers.map((driver) => driver.driver_id).join(",");
+  const ids = vehicles.map((vehicle) => vehicle.driver_id).join(",");
   const stored = await db.get(`driver_locations?select=driver_id,last_seen_at,location_source&driver_id=in.(${ids})`);
   const storedById = new Map(stored.map((row) => [row.driver_id, row]));
 
   let fixes = 0;
-  for (const driver of drivers) {
-    const slug = driver.tracking_provider || "traqcare";
-    const row = positionsByProvider.get(slug)?.get(String(driver.dashcam_imei));
+  for (const vehicle of vehicles) {
+    const slug = vehicle.tracking_provider || "traqcare";
+    const row = positionsByProvider.get(slug)?.get(String(vehicle.dashcam_imei));
     const hasPosition = row && row.lat != null && row.lng != null && row.serverTime;
     const cameraOnline = Boolean(hasPosition && isFresh(row!.serverTime, CAMERA_FRESH_SECONDS) && row!.power !== false);
 
-    const previous = storedById.get(driver.driver_id);
+    const previous = storedById.get(vehicle.driver_id);
     const isNewFix =
       hasPosition &&
       (previous?.location_source !== "dashcam" ||
@@ -134,7 +134,7 @@ async function ingestDashcamFixes(
         "driver_locations?on_conflict=driver_id",
         "POST",
         {
-          driver_id: driver.driver_id,
+          driver_id: vehicle.driver_id,
           latitude: row!.lat,
           longitude: row!.lng,
           heading: row!.orientation ?? null,
@@ -151,15 +151,17 @@ async function ingestDashcamFixes(
       fixes += 1;
     } else if (previous) {
       await db.send(
-        `driver_locations?driver_id=eq.${driver.driver_id}&camera_online=isdistinct.${cameraOnline}`,
+        `driver_locations?driver_id=eq.${vehicle.driver_id}&camera_online=isdistinct.${cameraOnline}`,
         "PATCH",
         { camera_online: cameraOnline }
       );
     }
 
-    const offlineSince = cameraOnline ? null : driver.camera_offline_since || new Date().toISOString();
-    if (offlineSince !== driver.camera_offline_since) {
-      await db.send(`drivers?driver_id=eq.${driver.driver_id}`, "PATCH", { camera_offline_since: offlineSince });
+    const offlineSince = cameraOnline ? null : vehicle.camera_offline_since || new Date().toISOString();
+    if (offlineSince !== vehicle.camera_offline_since) {
+      await db.send(`vehicles?vehicle_id=eq.${vehicle.vehicle_id}`, "PATCH", {
+        camera_offline_since: offlineSince,
+      });
     }
   }
   return fixes;

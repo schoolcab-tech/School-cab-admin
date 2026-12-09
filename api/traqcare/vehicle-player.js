@@ -57,18 +57,24 @@ export async function vehiclePlayerPayload({
     }
     const drivers = await restGet(
       reader,
-      `drivers?select=tracking_source,dashcam_imei,schools_serving,tracking_provider&driver_id=eq.${driverId}`,
+      `drivers?select=schools_serving,tracking_source,dashcam_imei,tracking_provider&driver_id=eq.${driverId}`,
+      userJwt
+    );
+    const vehicles = await restGet(
+      reader,
+      `vehicles?select=tracking_source,dashcam_imei,tracking_provider&driver_id=eq.${driverId}&deleted_at=is.null`,
       userJwt
     );
     const driver = drivers[0];
-    if (!driver || driver.tracking_source !== "dashcam" || !driver.dashcam_imei) {
+    const device = vehicles[0] || driver;
+    if (!driver || device?.tracking_source !== "dashcam" || !device?.dashcam_imei) {
       return { status: 404, body: { error: "This vehicle is not using a dashcam" } };
     }
     const servesSchool = Array.isArray(driver.schools_serving)
       && driver.schools_serving.map(Number).includes(schoolId);
     if (!servesSchool) return { status: 403, body: { error: "Dashcam access denied" } };
 
-    const slug = driver.tracking_provider || "traqcare";
+    const slug = device.tracking_provider || "traqcare";
     const playerConfig = serviceKey ? await playerConfigFor(serviceKey, slug) : null;
     const videoToken = playerConfig?.video_token || (slug === "traqcare" ? token : null);
     if (!videoToken) {
@@ -78,7 +84,7 @@ export async function vehiclePlayerPayload({
     const playerBase = (playerConfig?.player_base_url || "https://video.traqcare.com/").replace(/\/$/, "");
     const url = `${playerBase}/?${new URLSearchParams({
       token: videoToken,
-      deviceId: driver.dashcam_imei,
+      deviceId: device.dashcam_imei,
       layout: "2",
       autoPlay: "true",
       wsUrl: playerConfig?.ws_url || "wss://ws.traqcare.com",

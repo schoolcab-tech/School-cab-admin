@@ -30,6 +30,11 @@ type SarvamCampaignWebhook = Record<string, unknown> & {
   final_agent_variables?: Record<string, unknown> | null;
   output_agent_variables?: Record<string, unknown> | null;
   interaction_transcript?: Array<{ role?: string; en_text?: string }> | null;
+  // Instant outbound calls (parent-calling-dialer) send status instead of
+  // connectivity_status, and no user_phone_number: the dialer puts the phone
+  // in webhook_config.metadata.
+  status?: string | null;
+  webhook_config?: { url?: string; metadata?: Record<string, unknown> | null } | null;
 };
 
 const OUTCOMES = new Set([
@@ -147,6 +152,95 @@ function normalizeDirection(v: unknown): string | null {
   return null;
 }
 
+function whatsappRecipient(raw: string | null): string | null {
+  if (!raw) return null;
+  const digits = raw.replace(/\D/g, "");
+  if (digits.length === 10) return `91${digits}`;
+  if (digits.length === 12 && digits.startsWith("91")) return digits;
+  return null;
+}
+
+type WhatsAppSend =
+  | { sent: true; to: string; messageId: string; template: string }
+  | { sent: false; reason: string };
+
+function templateNotReady(reason: string): boolean {
+  const text = reason.toLowerCase();
+  return text.includes("template") &&
+    (text.includes("not exist") || text.includes("not approved") ||
+      text.includes("pending") || text.includes("paused") ||
+      text.includes("disabled"));
+}
+
+async function sendTemplate(
+  to: string,
+  name: string,
+  buttonParam: string | null,
+): Promise<WhatsAppSend> {
+  const token = Deno.env.get("WHATSAPP_ACCESS_TOKEN");
+  const phoneNumberId = Deno.env.get("WHATSAPP_PHONE_NUMBER_ID");
+  if (!token || !phoneNumberId) {
+    return { sent: false, reason: "whatsapp_not_configured" };
+  }
+  const template: Record<string, unknown> = {
+    name,
+    language: { code: "en_US" },
+  };
+  if (buttonParam) {
+    template.components = [
+      {
+        type: "button",
+        sub_type: "url",
+        index: "0",
+        parameters: [{ type: "text", text: buttonParam }],
+      },
+    ];
+  }
+  try {
+    const res = await fetch(
+      `https://graph.facebook.com/v21.0/${phoneNumberId}/messages`,
+      {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${token}`,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({
+          messaging_product: "whatsapp",
+          to,
+          type: "template",
+          template,
+        }),
+      },
+    );
+    const body = await res.json().catch(() => ({})) as {
+      error?: { message?: string };
+      messages?: Array<{ id?: string }>;
+    };
+    if (!res.ok) {
+      console.error("WhatsApp send failed", name, res.status, body);
+      return { sent: false, reason: body.error?.message ?? `HTTP ${res.status}` };
+    }
+    return {
+      sent: true,
+      to,
+      template: name,
+      messageId: String(body.messages?.[0]?.id ?? ""),
+    };
+  } catch (err) {
+    console.error("WhatsApp send error", name, err);
+    return { sent: false, reason: "whatsapp_request_failed" };
+  }
+}
+
+async function sendPaymentLink(to: string): Promise<WhatsAppSend> {
+  // Static Razorpay button. No suffix. Falls back while Meta review is pending.
+  const direct = await sendTemplate(to, "payment_link_direct", null);
+  if (direct.sent || !templateNotReady(direct.reason)) return direct;
+  const button = Deno.env.get("WHATSAPP_TEMPLATE_BUTTON_PARAM") || "click";
+  return sendTemplate(to, "payment_link", button);
+}
+
 async function forwardToSheet(payload: SarvamCampaignWebhook) {
   const url = Deno.env.get("PARENT_CALLING_SHEETS_WEBHOOK_URL");
   if (!url) return { forwarded: false };
@@ -186,16 +280,26 @@ serve(async (req) => {
     return jsonResponse({ ok: false, error: "Invalid JSON body" }, 400);
   }
 
-  const phoneRaw = str(payload.user_phone_number);
+  const meta = payload.webhook_config?.metadata ?? {};
+  const phoneRaw = str(payload.user_phone_number) ?? str(meta.user_phone_number);
+  const connectivityStatus = str(payload.connectivity_status) ?? str(payload.status);
   const phone = phoneRaw ? normalizePhone(phoneRaw) : null;
   const vars = pickAgentVars(payload);
 
   const parentName =
     str(vars.parent_name) ??
     str(vars.user_name) ??
-    str(vars.customer_name);
+    str(vars.customer_name) ??
+    str(meta.parent_name);
   const childName = str(vars.child_name);
   const outcome = normalizeOutcome(vars.outcome_tag);
+  const durationSec = numOrNull(payload.duration);
+  const talkedWarm = durationSec !== null && durationSec > 150;
+  const optedOut = outcome.tag === "do_not_call" || outcome.tag === "invalid";
+  const outcomeTag =
+    talkedWarm && outcome.tag !== "hot_link_sent" && !optedOut
+      ? "warm"
+      : outcome.tag;
   const needsHuman =
     yesNoToBool(vars.needs_human) ??
     yesNoToBool(vars.needs_human_escalation) ??
@@ -226,11 +330,11 @@ serve(async (req) => {
     parent_name: parentName,
     child_name: childName,
     agent_phone_number: str(payload.agent_phone_number),
-    connectivity_status: str(payload.connectivity_status),
+    connectivity_status: connectivityStatus,
     completion_status: str(payload.completion_status),
     failure_reason: str(payload.failure_reason),
     next_action_status: str(payload.next_action_status),
-    duration_sec: numOrNull(payload.duration),
+    duration_sec: durationSec,
     interaction_id: str(payload.interaction_id),
     retry_attempt: intOrNull(payload.retry_attempt),
     executed_at: isoOrNull(payload.executed_at),
@@ -253,7 +357,7 @@ serve(async (req) => {
     unanswered_questions: str(vars.unanswered_questions),
     callback_time: str(vars.callback_time),
     lead_score: intOrNull(vars.lead_score),
-    outcome_tag: outcome.tag ?? str(vars.outcome_tag),
+    outcome_tag: outcomeTag ?? str(vars.outcome_tag),
     needs_human: needsHuman === null ? str(vars.needs_human) : needsHuman ? "yes" : "no",
     call_summary: str(vars.call_summary),
     agent_variables: vars,
@@ -287,9 +391,15 @@ serve(async (req) => {
     return jsonResponse({ ok: false, error: callWrite.error.message }, 500);
   }
 
-  let lead: { id: string; phone: string; outcome_tag: string | null } | null = null;
+  let lead: {
+    id: string;
+    phone: string;
+    outcome_tag: string | null;
+    follow_up_status: string;
+  } | null = null;
   if (phone) {
-    // lead_status and follow_up_status are team-owned and must stay out of this row.
+    // lead_status stays team-owned. follow_up_status is updated only after a
+    // hot or warm WhatsApp send, and only while it is still open.
     const leadRow = {
       phone,
       parent_name: parentName,
@@ -311,13 +421,13 @@ serve(async (req) => {
       unanswered_questions: str(vars.unanswered_questions),
       callback_time: str(vars.callback_time),
       lead_score: intOrNull(vars.lead_score),
-      outcome_tag: outcome.tag,
+      outcome_tag: outcomeTag,
       needs_human: needsHuman ?? false,
       sarvam_attempt_id: str(payload.attempt_id),
       sarvam_campaign_id: str(payload.campaign_id),
       sarvam_interaction_id: str(payload.interaction_id),
-      connectivity_status: str(payload.connectivity_status),
-      call_duration_sec: numOrNull(payload.duration),
+      connectivity_status: connectivityStatus,
+      call_duration_sec: durationSec,
       call_summary: str(vars.call_summary),
       transcript: payload.interaction_transcript ?? null,
       last_called_at: isoOrNull(payload.executed_at) ?? new Date().toISOString(),
@@ -326,7 +436,7 @@ serve(async (req) => {
     const { data, error } = await supabase
       .from("parent_calling_leads")
       .upsert(leadRow, { onConflict: "phone" })
-      .select("id, phone, outcome_tag")
+      .select("id, phone, outcome_tag, follow_up_status")
       .single();
 
     if (error) {
@@ -336,7 +446,59 @@ serve(async (req) => {
     }
   }
 
+  let whatsapp: WhatsAppSend | null = null;
+  const hotLead =
+    outcome.tag === "hot_link_sent" &&
+    !outcome.claimedPaid &&
+    yesNoToBool(vars.link_agreed) !== false;
+  const warmLead = talkedWarm && !optedOut && !outcome.claimedPaid;
+  if (lead && (hotLead || warmLead)) {
+    const to = whatsappRecipient(str(vars.whatsapp_number)) ?? whatsappRecipient(phone);
+    if (!to) {
+      whatsapp = { sent: false, reason: "no_whatsapp_number" };
+    } else if (lead.follow_up_status !== "open") {
+      whatsapp = { sent: false, reason: "already_sent_or_closed" };
+    } else {
+      const locked = await supabase
+        .from("parent_calling_leads")
+        .update({ follow_up_status: "link_sent" })
+        .eq("id", lead.id)
+        .eq("follow_up_status", "open")
+        .select("id")
+        .maybeSingle();
+      if (locked.error) {
+        console.error("WhatsApp lock failed", locked.error);
+        whatsapp = { sent: false, reason: locked.error.message };
+      } else if (!locked.data) {
+        whatsapp = { sent: false, reason: "already_sent_or_closed" };
+      } else {
+        whatsapp = await sendPaymentLink(to);
+        if (!whatsapp.sent) {
+          await supabase
+            .from("parent_calling_leads")
+            .update({ follow_up_status: "open" })
+            .eq("id", lead.id)
+            .eq("follow_up_status", "link_sent");
+        }
+      }
+    }
+  }
+
+  // Auto-dialer lead: record the result so the dialer copies it to the leads sheet.
+  if (callRow.attempt_id && str(meta.source) === "sheet_auto_dialer") {
+    const dialer = await supabase
+      .from("parent_calling_sheet_leads")
+      .update({
+        result_status: connectivityStatus,
+        outcome_tag: outcomeTag ?? str(vars.outcome_tag),
+        result_at: new Date().toISOString(),
+        result_synced: false,
+      })
+      .eq("attempt_id", callRow.attempt_id);
+    if (dialer.error) console.error("Dialer result update failed", dialer.error);
+  }
+
   const sheet = await forwardToSheet(payload);
 
-  return jsonResponse({ ok: true, call: callWrite.data, lead, sheet });
+  return jsonResponse({ ok: true, call: callWrite.data, lead, whatsapp, sheet });
 });
