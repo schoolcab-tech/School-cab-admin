@@ -3,10 +3,7 @@
 -- has at most one current vehicle: the phone can only report one cab, and two
 -- drivers cannot publish into the same cab at once. Students stay on the driver.
 -- Driver cab and tracking columns are a projection so existing apps keep working.
-
-ALTER TABLE public.drivers
-  ALTER COLUMN cab_number TYPE TEXT,
-  ALTER COLUMN vehicle_type TYPE TEXT;
+-- cab_number stays as it is. active_trip_sessions and other views depend on it.
 
 CREATE TABLE IF NOT EXISTS public.vehicles (
   vehicle_id BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
@@ -90,7 +87,7 @@ BEGIN
         tracking_provider = NULL,
         dashcam_imei = NULL,
         camera_offline_since = NULL,
-        cab_number = 'unassigned-' || driver_id::text
+        cab_number = 'u' || driver_id::text
     WHERE driver_id = OLD.driver_id;
   END IF;
 
