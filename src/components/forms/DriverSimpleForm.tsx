@@ -9,7 +9,6 @@ import {
   FormMessage,
 } from "@/components/ui/form";
 import { Input } from "@/components/ui/input";
-import { Switch } from "@/components/ui/switch";
 import {
   Select,
   SelectContent,
@@ -25,11 +24,12 @@ import {
 } from "@/hooks/useDrivers";
 import type { Driver } from "@/services/driverService";
 import { createUserAccount, markProfileCompleted } from "@/services/adminAuthService";
+import { getVehicleForDriver } from "@/services/vehicleService";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { Loader2, Save } from "lucide-react";
 import { useEffect, useState } from "react";
 import { useForm } from "react-hook-form";
-import { useNavigate } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
 import { z } from "zod";
 
 const vehicleTypes = [
@@ -56,18 +56,8 @@ const formSchema = z.object({
   service_areas_text: z.string().min(1, {
     message: "Provide at least one pincode separated by commas",
   }),
-  tracking_source: z.enum(["phone", "dashcam"]).default("phone"),
-  dashcam_imei: z.string().optional(),
   off_route_meters: z.string().optional(),
   reminder_lead_minutes: z.string().optional(),
-}).superRefine((value, ctx) => {
-  if (value.tracking_source === "dashcam" && !value.dashcam_imei?.trim()) {
-    ctx.addIssue({
-      code: z.ZodIssueCode.custom,
-      path: ["dashcam_imei"],
-      message: "Enter the dashcam IMEI",
-    });
-  }
 });
 
 type FormValues = z.infer<typeof formSchema>;
@@ -87,6 +77,12 @@ export function DriverSimpleForm({ driverId }: Props) {
   const navigate = useNavigate();
   const { toast } = useToast();
   const [isCreating, setIsCreating] = useState(false);
+  const [linkedVehicle, setLinkedVehicle] = useState<{
+    vehicle_id: number;
+    cab_number: string;
+    tracking_source: string;
+    dashcam_imei: string | null;
+  } | null>(null);
 
   const { data: existingDriver, isLoading: isLoadingDriver } = useDriver(
     driverId || ""
@@ -104,8 +100,6 @@ export function DriverSimpleForm({ driverId }: Props) {
       license_number: "",
       vehicle_type: "",
       service_areas_text: "",
-      tracking_source: "phone",
-      dashcam_imei: "",
       off_route_meters: "",
       reminder_lead_minutes: "",
     },
@@ -127,8 +121,6 @@ export function DriverSimpleForm({ driverId }: Props) {
         license_number: driverData.license_number || "",
         vehicle_type: driverData.vehicle_type || "",
         service_areas_text: serviceAreasText,
-        tracking_source: driverData.tracking_source === "dashcam" ? "dashcam" : "phone",
-        dashcam_imei: driverData.dashcam_imei || "",
         off_route_meters:
           driverData.off_route_meters != null ? String(driverData.off_route_meters) : "",
         reminder_lead_minutes:
@@ -136,6 +128,20 @@ export function DriverSimpleForm({ driverId }: Props) {
       });
     }
   }, [driverId, existingDriver, form]);
+
+  useEffect(() => {
+    if (!driverId) {
+      setLinkedVehicle(null);
+      return;
+    }
+    let cancelled = false;
+    getVehicleForDriver(Number(driverId)).then((vehicle) => {
+      if (!cancelled) setLinkedVehicle(vehicle);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [driverId]);
 
   const onSubmit = async (data: FormValues) => {
     const serviceAreasArray = data.service_areas_text
@@ -153,8 +159,6 @@ export function DriverSimpleForm({ driverId }: Props) {
       service_areas: serviceAreasArray,
       ...(driverId
         ? {
-            tracking_source: data.tracking_source,
-            dashcam_imei: data.tracking_source === "dashcam" ? data.dashcam_imei?.trim() || null : null,
             off_route_meters: optionalNumber(data.off_route_meters),
             reminder_lead_minutes: optionalNumber(data.reminder_lead_minutes),
           }
@@ -264,6 +268,9 @@ export function DriverSimpleForm({ driverId }: Props) {
                   <FormControl>
                     <Input placeholder="Vehicle registration" {...field} />
                   </FormControl>
+                  <p className="text-xs text-muted-foreground">
+                    Phone or dashcam is chosen on the vehicle, not on the driver.
+                  </p>
                   <FormMessage />
                 </FormItem>
               )}
@@ -348,42 +355,23 @@ export function DriverSimpleForm({ driverId }: Props) {
             {driverId && (
               <div className="space-y-4 rounded-lg border p-4">
                 <div>
-                  <h3 className="text-sm font-medium">Location and camera source</h3>
+                  <h3 className="text-sm font-medium">Location and camera</h3>
                   <p className="text-xs text-muted-foreground">
-                    Phone keeps the driver&apos;s GPS and camera. Dashcam uses the device tagged to this cab.
-                    The school live-streaming switch still decides whether anyone can watch.
+                    {linkedVehicle
+                      ? linkedVehicle.tracking_source === "dashcam"
+                        ? `This cab uses dashcam ${linkedVehicle.dashcam_imei || ""}. Phone or dashcam is set on the vehicle.`
+                        : "This cab uses the driver's phone. Phone or dashcam is set on the vehicle."
+                      : "Saving this driver creates their cab. Phone or dashcam is set on the vehicle, not here."}
                   </p>
-                </div>
-                <FormField
-                  control={form.control}
-                  name="tracking_source"
-                  render={({ field }) => (
-                    <FormItem className="flex items-center justify-between gap-4">
-                      <FormLabel>Use dashcam instead of the phone</FormLabel>
-                      <FormControl>
-                        <Switch
-                          checked={field.value === "dashcam"}
-                          onCheckedChange={(checked) => field.onChange(checked ? "dashcam" : "phone")}
-                        />
-                      </FormControl>
-                    </FormItem>
+                  {linkedVehicle && (
+                    <Link
+                      to={`/vehicles/${linkedVehicle.vehicle_id}/edit`}
+                      className="text-xs font-medium text-primary underline"
+                    >
+                      Edit {linkedVehicle.cab_number}
+                    </Link>
                   )}
-                />
-                {form.watch("tracking_source") === "dashcam" && (
-                  <FormField
-                    control={form.control}
-                    name="dashcam_imei"
-                    render={({ field }) => (
-                      <FormItem>
-                        <FormLabel>Dashcam IMEI</FormLabel>
-                        <FormControl>
-                          <Input placeholder="124082278812" {...field} />
-                        </FormControl>
-                        <FormMessage />
-                      </FormItem>
-                    )}
-                  />
-                )}
+                </div>
                 <FormField
                   control={form.control}
                   name="off_route_meters"

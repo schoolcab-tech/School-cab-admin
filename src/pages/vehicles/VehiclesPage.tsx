@@ -18,7 +18,7 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
-import { useAuth } from "@/contexts/auth-context"
+import { useAuth } from "@/contexts/auth-context";
 import { useActiveSchoolId } from "@/hooks/useActiveSchoolId";
 import { useMyFleetOwner } from "@/hooks/useFleetOwners";
 import { useOwnerDrivers } from "@/hooks/useFleetMappings";
@@ -29,6 +29,8 @@ import {
   Car,
   Eye,
   Loader2,
+  Pencil,
+  Plus,
   Search,
   Truck,
   Users,
@@ -120,6 +122,8 @@ function VehiclesContent({
   exportPrefix = "vehicles",
 }: VehiclesPageProps = {}) {
   const navigate = useNavigate();
+  const { userRole } = useAuth();
+  const canManage = userRole === "admin" || userRole === "master_admin";
   const [searchTerm, setSearchTerm] = useState("");
   const [typeFilter, setTypeFilter] = useState<string>("all");
   const [statusFilter, setStatusFilter] = useState<string>("all");
@@ -135,6 +139,7 @@ function VehiclesContent({
       getAllVehicles({
         ...(schoolId != null ? { schoolId } : {}),
         ...(driverIds != null ? { driverIds } : {}),
+        includeUnassigned: schoolId == null && driverIds == null,
       }),
     [schoolId, driverIds?.join(",")],
     { refetchInterval: 30000 }
@@ -154,6 +159,7 @@ function VehiclesContent({
         const s = searchTerm.toLowerCase();
         const match =
           v.cab_number.toLowerCase().includes(s) ||
+          (v.dashcam_imei || "").toLowerCase().includes(s) ||
           v.driver_name.toLowerCase().includes(s) ||
           v.vehicle_type.toLowerCase().includes(s) ||
           (v.phone || "").toLowerCase().includes(s);
@@ -188,7 +194,14 @@ function VehiclesContent({
                 : "All registered vehicles in the fleet. Status auto-refreshes every 30 seconds.")}
           </p>
         </div>
-        <ExportButton
+        <div className="flex flex-wrap items-center gap-2">
+          {canManage && (
+            <Button onClick={() => navigate("/vehicles/new")}>
+              <Plus className="mr-2 h-4 w-4" />
+              Add vehicle
+            </Button>
+          )}
+          <ExportButton
           headers={[
             "Cab Number",
             "Type",
@@ -212,6 +225,7 @@ function VehiclesContent({
           filename={`${exportPrefix}-${new Date().toISOString().split("T")[0]}`}
           disabled={filtered.length === 0}
         />
+        </div>
       </div>
 
       <div className="grid gap-3 grid-cols-3">
@@ -298,7 +312,7 @@ function VehiclesContent({
               </TableHeader>
               <TableBody>
                 {filtered.map((v) => (
-                  <TableRow key={v.driver_id}>
+                  <TableRow key={v.vehicle_id}>
                     <TableCell>
                       <div className="flex items-center gap-2 font-medium">
                         <Car className="h-4 w-4 text-muted-foreground" />
@@ -307,6 +321,9 @@ function VehiclesContent({
                           {v.tracking_source === "dashcam" ? "Dashcam" : "Phone"}
                         </Badge>
                       </div>
+                      {v.tracking_source === "dashcam" && v.dashcam_imei && (
+                        <div className="mt-1 text-xs text-muted-foreground">IMEI {v.dashcam_imei}</div>
+                      )}
                     </TableCell>
                     <TableCell>
                       <Badge variant="outline" className="capitalize">
@@ -319,7 +336,13 @@ function VehiclesContent({
                         {v.cab_capacity || "—"}
                       </div>
                     </TableCell>
-                    <TableCell className="font-medium">{v.driver_name}</TableCell>
+                    <TableCell className="font-medium">
+                      {v.driver_id == null ? (
+                        <span className="text-muted-foreground">Unassigned</span>
+                      ) : (
+                        v.driver_name
+                      )}
+                    </TableCell>
                     <TableCell className="text-sm">{v.phone || "—"}</TableCell>
                     <TableCell>
                       {v.is_live ? (
@@ -340,13 +363,26 @@ function VehiclesContent({
                       {v.last_seen_at ? formatRelative(v.last_seen_at) : "Never"}
                     </TableCell>
                     <TableCell className="text-right">
-                      <Button
-                        size="sm"
-                        variant="ghost"
-                        onClick={() => navigate(`/drivers/${v.driver_id}`)}
-                      >
-                        <Eye className="h-4 w-4" />
-                      </Button>
+                      <div className="flex justify-end gap-1">
+                        {canManage && (
+                          <Button
+                            size="sm"
+                            variant="ghost"
+                            onClick={() => navigate(`/vehicles/${v.vehicle_id}/edit`)}
+                          >
+                            <Pencil className="h-4 w-4" />
+                          </Button>
+                        )}
+                        {v.driver_id != null && (
+                          <Button
+                            size="sm"
+                            variant="ghost"
+                            onClick={() => navigate(`/drivers/${v.driver_id}`)}
+                          >
+                            <Eye className="h-4 w-4" />
+                          </Button>
+                        )}
+                      </div>
                     </TableCell>
                   </TableRow>
                 ))}

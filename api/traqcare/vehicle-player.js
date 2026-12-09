@@ -36,7 +36,6 @@ export async function vehiclePlayerPayload({
   }
   const jwt = authorization.startsWith("Bearer ") ? authorization.slice(7).trim() : "";
   if (!jwt) return { status: 401, body: { error: "Sign in required" } };
-  if (!token) return { status: 503, body: { error: "TRAQCARE_ACCESS_TOKEN is not set" } };
 
   try {
     const user = await getUser(jwt);
@@ -58,24 +57,38 @@ export async function vehiclePlayerPayload({
     }
     const drivers = await restGet(
       reader,
-      `drivers?select=tracking_source,dashcam_imei,schools_serving&driver_id=eq.${driverId}`,
+      `drivers?select=schools_serving,tracking_source,dashcam_imei,tracking_provider&driver_id=eq.${driverId}`,
+      userJwt
+    );
+    const vehicles = await restGet(
+      reader,
+      `vehicles?select=tracking_source,dashcam_imei,tracking_provider&driver_id=eq.${driverId}&deleted_at=is.null`,
       userJwt
     );
     const driver = drivers[0];
-    if (!driver || driver.tracking_source !== "dashcam" || !driver.dashcam_imei) {
+    const device = vehicles[0] || driver;
+    if (!driver || device?.tracking_source !== "dashcam" || !device?.dashcam_imei) {
       return { status: 404, body: { error: "This vehicle is not using a dashcam" } };
     }
     const servesSchool = Array.isArray(driver.schools_serving)
       && driver.schools_serving.map(Number).includes(schoolId);
     if (!servesSchool) return { status: 403, body: { error: "Dashcam access denied" } };
 
-    const url = `https://video.traqcare.com/?${new URLSearchParams({
-      token,
-      deviceId: driver.dashcam_imei,
+    const slug = device.tracking_provider || "traqcare";
+    const playerConfig = serviceKey ? await playerConfigFor(serviceKey, slug) : null;
+    const videoToken = playerConfig?.video_token || (slug === "traqcare" ? token : null);
+    if (!videoToken) {
+      return { status: 503, body: { error: "Video token is not stored for this dashcam account" } };
+    }
+    const apiUrl = (playerConfig?.gps_base_url || base).replace(/\/$/, "");
+    const playerBase = (playerConfig?.player_base_url || "https://video.traqcare.com/").replace(/\/$/, "");
+    const url = `${playerBase}/?${new URLSearchParams({
+      token: videoToken,
+      deviceId: device.dashcam_imei,
       layout: "2",
       autoPlay: "true",
-      wsUrl: "wss://ws.traqcare.com",
-      apiUrl: base.replace(/\/$/, ""),
+      wsUrl: playerConfig?.ws_url || "wss://ws.traqcare.com",
+      apiUrl,
     }).toString()}`;
     return { status: 200, body: { url } };
   } catch {
@@ -116,6 +129,20 @@ async function callerCanWatch({ key, userJwt, userId, schoolId, studentId }) {
     userJwt
   );
   return students[0]?.user_id === userId && Number(students[0]?.school_id) === schoolId;
+}
+
+async function playerConfigFor(serviceKey, slug) {
+  const response = await fetch(`${SUPABASE_URL}/rest/v1/rpc/tracking_player_config`, {
+    method: "POST",
+    headers: {
+      apikey: serviceKey,
+      Authorization: `Bearer ${serviceKey}`,
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify({ p_slug: slug }),
+  });
+  if (!response.ok) return null;
+  return response.json();
 }
 
 async function restGet(key, path, userJwt) {

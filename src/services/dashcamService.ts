@@ -69,6 +69,82 @@ export function humanizeAlarm(code: string) {
   return spaced.charAt(0).toUpperCase() + spaced.slice(1);
 }
 
+export type DashcamCab = {
+  driverId: number;
+  name: string;
+  cabNumber: string;
+  imei: string;
+  provider: string;
+  schoolId: number | null;
+  lat: number | null;
+  lng: number | null;
+  speed: number | null;
+  heading: number | null;
+  lastSeenAt: string | null;
+};
+
+export async function listDashcamCabs(): Promise<DashcamCab[]> {
+  const db = supabase as any;
+  const { data, error } = await db
+    .from("vehicles")
+    .select(
+      "cab_number, dashcam_imei, tracking_provider, driver_id, drivers!vehicles_driver_id_fkey(name, schools_serving, deleted_at)"
+    )
+    .eq("tracking_source", "dashcam")
+    .not("dashcam_imei", "is", null)
+    .not("driver_id", "is", null)
+    .is("deleted_at", null);
+  if (error) throw error;
+  const rows = (data || []).filter((row: any) => {
+    const driver = Array.isArray(row.drivers) ? row.drivers[0] : row.drivers;
+    return driver && !driver.deleted_at;
+  });
+  const ids = rows.map((row: any) => row.driver_id);
+  const locations = ids.length
+    ? (
+        await supabase
+          .from("driver_locations")
+          .select("driver_id, latitude, longitude, speed, heading, last_seen_at")
+          .in("driver_id", ids)
+      ).data || []
+    : [];
+  const locationById = new Map(locations.map((row) => [row.driver_id, row]));
+  return rows.map((row: any) => {
+    const driver = Array.isArray(row.drivers) ? row.drivers[0] : row.drivers;
+    const location = locationById.get(row.driver_id);
+    const schools = Array.isArray(driver?.schools_serving) ? driver.schools_serving.map(Number) : [];
+    return {
+      driverId: row.driver_id,
+      name: driver?.name || row.cab_number,
+      cabNumber: row.cab_number,
+      imei: row.dashcam_imei || "",
+      provider: row.tracking_provider || "traqcare",
+      schoolId: schools[0] ?? null,
+      lat: location?.latitude ?? null,
+      lng: location?.longitude ?? null,
+      speed: location?.speed ?? null,
+      heading: location?.heading ?? null,
+      lastSeenAt: location?.last_seen_at ?? null,
+    };
+  });
+}
+
+export async function getVehicleDashcamPlayerUrl(driverId: number, schoolId: number): Promise<string> {
+  const {
+    data: { session },
+  } = await supabase.auth.getSession();
+  if (!session?.access_token) throw new Error("Sign in required");
+  const response = await fetch(
+    `/api/traqcare/vehicle-player?driverId=${driverId}&schoolId=${schoolId}`,
+    { headers: { Authorization: `Bearer ${session.access_token}` } }
+  );
+  const body = await response.json().catch(() => ({}));
+  if (!response.ok || !body.url) {
+    throw new Error(body.error || body.message || "Dashcam stream failed");
+  }
+  return body.url as string;
+}
+
 export async function getDashcamPlayerUrl(): Promise<string> {
   const {
     data: { session },

@@ -24,6 +24,7 @@ import {
 import { Loader2, Radio, RefreshCw, Video, VideoOff } from "lucide-react";
 import { useAuth } from "@/contexts/auth-context";
 import { supabase } from "@/integrations/supabase/client";
+import { getAssignedTrackingSource } from "@/services/vehicleService";
 
 const TOKEN_REFRESH_MS = 55 * 60 * 1000;
 
@@ -37,12 +38,8 @@ async function resolveCabFeed(driverId: number, schoolId: number, role: ReturnTy
   if (school && school.livestream_enabled === false) {
     throw new Error("Camera streaming is off for this school.");
   }
-  const { data: driver } = await db
-    .from("drivers")
-    .select("tracking_source")
-    .eq("driver_id", driverId)
-    .maybeSingle();
-  if (driver?.tracking_source !== "phone") {
+  const trackingSource = await getAssignedTrackingSource(driverId);
+  if (trackingSource !== "phone") {
     const { data: sessionData } = await supabase.auth.getSession();
     const response = await fetch(
       `/api/traqcare/vehicle-player?driverId=${driverId}&schoolId=${schoolId}`,
@@ -52,7 +49,7 @@ async function resolveCabFeed(driverId: number, schoolId: number, role: ReturnTy
     if (response.ok && body.url) {
       return { playerUrl: body.url as string, token: null as string | null };
     }
-    if (driver?.tracking_source === "dashcam") {
+    if (trackingSource === "dashcam") {
       throw new Error(body.error || "Dashcam stream failed");
     }
   }

@@ -13,10 +13,18 @@ export interface StudentOverrideRow {
   school_id: number;
   new_driver_id: number | null;
   new_fare: number | null;
+  /** Normalized HH:MM:SS, or null when the cell is blank. */
+  new_pickup_time: string | null;
+  /** Normalized HH:MM:SS, or null when the cell is blank. */
+  new_drop_time: string | null;
   // Resolved display names
   _student_display?: string;
   _school_display?: string;
   _driver_display?: string;
+  _pickup_time_display?: string;
+  _drop_time_display?: string;
+  _pickup_time_invalid?: boolean;
+  _drop_time_invalid?: boolean;
   _matched: boolean;
 }
 
@@ -53,6 +61,54 @@ const normalizePhone = (raw: string): string =>
 
 const driverDisplay = (d: DriverRef) => `${d.name} - ${d.cab_number}`;
 const schoolDisplay = (s: SchoolRef) => s.name;
+
+const TIME_RE = /^(\d{1,2}):(\d{2})(?::(\d{2}))?(?:\s*(AM|PM))?$/i;
+
+const formatHms = (hours: number, minutes: number, seconds: number): string | null => {
+  if (hours > 23 || minutes > 59 || seconds > 59) return null;
+  return `${String(hours).padStart(2, '0')}:${String(minutes).padStart(2, '0')}:${String(seconds).padStart(2, '0')}`;
+};
+
+/** Blank stays blank. Valid clock values become HH:MM:SS. Anything else is invalid. */
+const parseOptionalTime = (raw: unknown): { value: string | null; invalid: boolean; display: string } => {
+  if (raw === undefined || raw === null || raw === '') {
+    return { value: null, invalid: false, display: '' };
+  }
+
+  if (typeof raw === 'number' && Number.isFinite(raw)) {
+    // Excel stores a time as a fraction of a day (and a datetime as days + fraction).
+    const fraction = ((raw % 1) + 1) % 1;
+    const totalMinutes = Math.round(fraction * 24 * 60) % (24 * 60);
+    const value = formatHms(Math.floor(totalMinutes / 60), totalMinutes % 60, 0);
+    return { value, invalid: !value, display: value ? value.slice(0, 5) : String(raw) };
+  }
+
+  if (raw instanceof Date && !Number.isNaN(raw.getTime())) {
+    const value = formatHms(raw.getHours(), raw.getMinutes(), raw.getSeconds());
+    return { value, invalid: !value, display: value ? value.slice(0, 5) : '' };
+  }
+
+  const text = String(raw).trim();
+  if (!text) return { value: null, invalid: false, display: '' };
+
+  const match = text.match(TIME_RE);
+  if (!match) return { value: null, invalid: true, display: text };
+
+  let hours = parseInt(match[1], 10);
+  const minutes = parseInt(match[2], 10);
+  const seconds = match[3] ? parseInt(match[3], 10) : 0;
+  const ampm = match[4]?.toUpperCase();
+  if (ampm) {
+    if (hours < 1 || hours > 12) return { value: null, invalid: true, display: text };
+    hours = ampm === 'AM' ? (hours === 12 ? 0 : hours) : (hours === 12 ? 12 : hours + 12);
+  }
+
+  const value = formatHms(hours, minutes, seconds);
+  if (!value) return { value: null, invalid: true, display: text };
+  return { value, invalid: false, display: value.slice(0, 5) };
+};
+
+const displayClock = (time: string): string => (time ? time.slice(0, 5) : '');
 
 // ── Fetch reference data ─────────────────────────────────────────────
 
@@ -96,6 +152,8 @@ const fetchStudentsWithPhone = async (): Promise<StudentRef[]> => {
 type StudentRefWithDriver = StudentRef & {
   current_driver_name: string;
   current_driver_cab: string;
+  pickup_time: string;
+  drop_time: string;
 };
 
 const fetchStudentsWithCurrentDriver = async (): Promise<StudentRefWithDriver[]> => {
@@ -104,6 +162,7 @@ const fetchStudentsWithCurrentDriver = async (): Promise<StudentRefWithDriver[]>
       .from('students')
       .select(`
         student_id, name, phone_number, user_id, school_id,
+        pickup_time, drop_time,
         schools!inner(name),
         bookings(driver_id, updated_at, drivers(name, cab_number))
       `)
@@ -129,6 +188,8 @@ const fetchStudentsWithCurrentDriver = async (): Promise<StudentRefWithDriver[]>
       school_name: s.schools?.name || 'Unknown',
       current_driver_name: latest?.drivers?.name || '',
       current_driver_cab: latest?.drivers?.cab_number || '',
+      pickup_time: s.pickup_time || '',
+      drop_time: s.drop_time || '',
     };
   });
 };
@@ -193,12 +254,18 @@ const normalizeRow = (
   drivers: DriverRef[],
   schools: SchoolRef[],
 ): StudentOverrideRow => {
-  const getValue = (keys: string[]): string => {
+  const getRaw = (keys: string[]): unknown => {
     for (const key of keys) {
       const found = Object.keys(row).find(k => k.toLowerCase().trim() === key.toLowerCase());
-      if (found && row[found] !== undefined && row[found] !== '') return String(row[found]).trim();
+      if (found && row[found] !== undefined && row[found] !== '') return row[found];
     }
     return '';
+  };
+
+  const getValue = (keys: string[]): string => {
+    const raw = getRaw(keys);
+    if (raw === '' || raw === undefined || raw === null) return '';
+    return String(raw).trim();
   };
 
   const rawName = getValue(['student_name', 'studentname', 'name', 'student']);
@@ -206,6 +273,8 @@ const normalizeRow = (
   const rawSchool = getValue(['school', 'school_name', 'schoolname']);
   const rawDriver = getValue(['new_driver', 'newdriver', 'driver', 'driver_name', 'assigned_driver']);
   const rawFare = getValue(['new_fare', 'newfare', 'fare', 'monthly_fare']);
+  const pickup = parseOptionalTime(getRaw(['new_pickup_time', 'pickup_time', 'pickuptime', 'morning_time']));
+  const drop = parseOptionalTime(getRaw(['new_drop_time', 'drop_time', 'droptime', 'evening_time', 'afternoon_time']));
 
   // Resolve school
   let schoolId = 0;
@@ -272,9 +341,15 @@ const normalizeRow = (
     school_id: schoolId,
     new_driver_id: driverId,
     new_fare: fare !== null && !isNaN(fare) ? fare : null,
+    new_pickup_time: pickup.invalid ? null : pickup.value,
+    new_drop_time: drop.invalid ? null : drop.value,
     _student_display: studentDisplay,
     _school_display: schoolDisplayStr,
     _driver_display: driverDisplayStr || undefined,
+    _pickup_time_display: pickup.display || undefined,
+    _drop_time_display: drop.display || undefined,
+    _pickup_time_invalid: pickup.invalid,
+    _drop_time_invalid: drop.invalid,
     _matched: matched,
   };
 };
@@ -301,9 +376,26 @@ export const validateAllOverrides = async (rows: StudentOverrideRow[]): Promise<
       errors.push({ row: rowNum, field: 'student', message: `Student not found with name "${row.student_name}", phone "${row.phone_number}", school "${row._school_display}"` });
     }
 
-    // At least one override must be non-blank
-    if (row.new_driver_id === null && row.new_fare === null) {
-      errors.push({ row: rowNum, field: 'override', message: 'No override specified — both new_driver and new_fare are blank' });
+    if (row._pickup_time_invalid) {
+      errors.push({ row: rowNum, field: 'new_pickup_time', message: `Pickup time must be HH:MM (got "${row._pickup_time_display}")` });
+    }
+    if (row._drop_time_invalid) {
+      errors.push({ row: rowNum, field: 'new_drop_time', message: `Drop time must be HH:MM (got "${row._drop_time_display}")` });
+    }
+
+    const hasOverride =
+      row.new_driver_id !== null ||
+      row.new_fare !== null ||
+      row.new_pickup_time !== null ||
+      row.new_drop_time !== null;
+
+    // At least one override must be non-blank. Invalid times are reported above.
+    if (!hasOverride && !row._pickup_time_invalid && !row._drop_time_invalid) {
+      errors.push({
+        row: rowNum,
+        field: 'override',
+        message: 'No override specified — new_driver, new_fare, new_pickup_time, and new_drop_time are all blank',
+      });
     }
 
     if (row.new_driver_id !== null && row.new_driver_id <= 0) {
@@ -376,6 +468,34 @@ export const bulkProcessOverrides = async (
         actions.push(`Fare → ₹${row.new_fare}`);
       }
 
+      // Override pickup / drop time on the student and their confirmed booking
+      if (row.new_pickup_time || row.new_drop_time) {
+        const updatedAt = new Date().toISOString();
+        const timeUpdate: { pickup_time?: string; drop_time?: string; updated_at: string } = { updated_at: updatedAt };
+        if (row.new_pickup_time) {
+          timeUpdate.pickup_time = row.new_pickup_time;
+          actions.push(`Pickup → ${row.new_pickup_time.slice(0, 5)}`);
+        }
+        if (row.new_drop_time) {
+          timeUpdate.drop_time = row.new_drop_time;
+          actions.push(`Drop → ${row.new_drop_time.slice(0, 5)}`);
+        }
+
+        const { error: studentError } = await supabase
+          .from('students')
+          .update(timeUpdate)
+          .eq('student_id', row.student_id);
+        if (studentError) throw studentError;
+
+        const { error: bookingError } = await supabase
+          .from('bookings')
+          .update(timeUpdate)
+          .eq('student_id', row.student_id)
+          .eq('school_id', row.school_id)
+          .eq('status', 'confirmed');
+        if (bookingError) throw bookingError;
+      }
+
       if (actions.length === 0) {
         skipped++;
         results.push({ row: rowNum, success: true, studentName: row.student_name, action: 'No changes' });
@@ -412,11 +532,11 @@ export const downloadOverrideTemplate = async (): Promise<void> => {
   const maxRows = 500;
 
   // ── Main sheet ──
-  const headers = ['student_name', 'phone_number', 'school', 'new_driver', 'new_fare'];
-  const sampleRow = ['', '', '', '', ''];
+  const headers = ['student_name', 'phone_number', 'school', 'new_driver', 'new_fare', 'new_pickup_time', 'new_drop_time'];
+  const sampleRow = ['', '', '', '', '', '', ''];
   const mainSheet = XLSX.utils.aoa_to_sheet([headers, sampleRow]);
   mainSheet['!cols'] = [
-    { wch: 25 }, { wch: 16 }, { wch: 30 }, { wch: 30 }, { wch: 14 },
+    { wch: 25 }, { wch: 16 }, { wch: 30 }, { wch: 30 }, { wch: 14 }, { wch: 18 }, { wch: 16 },
   ];
 
   // Data validation dropdowns
@@ -457,9 +577,9 @@ export const downloadOverrideTemplate = async (): Promise<void> => {
 
   // ── Students reference sheet (for VLOOKUP) ──
   // Sorted by name so admins can quickly find students to copy name+phone+school from.
-  // Columns: student_id | name | phone_number | school | current_driver | current_cab
+  // Columns: student_id | name | phone_number | school | current_driver | current_cab | pickup_time | drop_time
   const studentsData = [
-    ['student_id', 'name', 'phone_number', 'school', 'current_driver', 'current_cab'],
+    ['student_id', 'name', 'phone_number', 'school', 'current_driver', 'current_cab', 'pickup_time', 'drop_time'],
     ...students.map(s => [
       s.student_id,
       s.name,
@@ -467,6 +587,8 @@ export const downloadOverrideTemplate = async (): Promise<void> => {
       s.school_name,
       s.current_driver_name,
       s.current_driver_cab,
+      displayClock(s.pickup_time),
+      displayClock(s.drop_time),
     ]),
   ];
   const studentsSheet = XLSX.utils.aoa_to_sheet(studentsData);
@@ -477,6 +599,8 @@ export const downloadOverrideTemplate = async (): Promise<void> => {
     { wch: 30 }, // school
     { wch: 25 }, // current_driver
     { wch: 16 }, // current_cab
+    { wch: 14 }, // pickup_time
+    { wch: 14 }, // drop_time
   ];
 
   // ── Build workbook ──

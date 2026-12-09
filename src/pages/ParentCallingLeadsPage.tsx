@@ -79,8 +79,8 @@ const TAG_VARIANT: Record<
 };
 
 const TAG_HELP: Record<string, string> = {
-  hot_link_sent: "WhatsApp the official link after 4 hours, then call after 24 hours.",
-  warm: "Call again in 2–3 days.",
+  hot_link_sent: "WhatsApp the official link as soon as the call is tagged hot.",
+  warm: "A call longer than 150 seconds. The official link is WhatsApped immediately.",
   human_callback: "A person calls within 24 hours.",
   do_not_call: "Drop this number from the next cohort.",
 };

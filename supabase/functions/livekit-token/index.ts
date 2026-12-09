@@ -130,7 +130,16 @@ serve(async (req) => {
         return jsonResponse({ error: "Not authorized as this driver" }, 403);
       }
 
-      if (driver.tracking_source === "dashcam") {
+      const { data: vehicle, error: vehicleError } = await adminClient
+        .from("vehicles")
+        .select("tracking_source")
+        .eq("driver_id", driverId)
+        .is("deleted_at", null)
+        .maybeSingle();
+      const trackingSource = !vehicleError && vehicle?.tracking_source
+        ? vehicle.tracking_source
+        : driver.tracking_source;
+      if (trackingSource === "dashcam") {
         console.log(`[livekit-token][${reqId}] dashcam cab — refusing phone camera publish`);
         return jsonResponse(
           { error: "This cab uses the dashcam, not the phone camera" },

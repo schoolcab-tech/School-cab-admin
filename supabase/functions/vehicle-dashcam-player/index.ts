@@ -22,9 +22,8 @@ serve(async (req) => {
   const supabaseUrl = Deno.env.get("SUPABASE_URL")!;
   const anonKey = Deno.env.get("SUPABASE_ANON_KEY")!;
   const serviceKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
-  const token = Deno.env.get("TRAQCARE_ACCESS_TOKEN");
-  const base = (Deno.env.get("TRAQCARE_BASE_URL") || "https://a1.traqcare.com/v2.12").replace(/\/$/, "");
-  if (!token) return jsonResponse({ error: "TRAQCARE_ACCESS_TOKEN is not set" }, 503);
+  const fallbackToken = Deno.env.get("TRAQCARE_ACCESS_TOKEN");
+  const fallbackBase = (Deno.env.get("TRAQCARE_BASE_URL") || "https://a1.traqcare.com/v2.12").replace(/\/$/, "");
 
   const jwt = req.headers.get("Authorization")?.replace(/^Bearer\s+/i, "").trim();
   if (!jwt) return jsonResponse({ error: "Sign in required" }, 401);
@@ -82,21 +81,41 @@ serve(async (req) => {
 
   const { data: driver } = await admin
     .from("drivers")
-    .select("tracking_source, dashcam_imei, schools_serving")
+    .select("schools_serving, tracking_source, dashcam_imei, tracking_provider")
     .eq("driver_id", driverId)
     .maybeSingle();
-  if (!driver || driver.tracking_source !== "dashcam" || !driver.dashcam_imei) {
+  const { data: vehicle, error: vehicleError } = await admin
+    .from("vehicles")
+    .select("tracking_source, dashcam_imei, tracking_provider")
+    .eq("driver_id", driverId)
+    .is("deleted_at", null)
+    .maybeSingle();
+  const device = !vehicleError && vehicle ? vehicle : driver;
+  const trackingSource = device?.tracking_source;
+  const imei = device?.dashcam_imei;
+  const provider = device?.tracking_provider;
+  if (!driver || trackingSource !== "dashcam" || !imei) {
     return jsonResponse({ error: "This vehicle is not using a dashcam" }, 404);
   }
   const serves = Array.isArray(driver.schools_serving) && driver.schools_serving.map(Number).includes(schoolId);
   if (!serves) return jsonResponse({ error: "Dashcam access denied" }, 403);
 
-  const playerUrl = `https://video.traqcare.com/?${new URLSearchParams({
+  const slug = provider || "traqcare";
+  const { data: playerConfig } = await admin.rpc("tracking_player_config", { p_slug: slug });
+  const token = playerConfig?.video_token || (slug === "traqcare" ? fallbackToken : null);
+  const base = (playerConfig?.gps_base_url || fallbackBase).replace(/\/$/, "");
+  const playerBase = (playerConfig?.player_base_url || "https://video.traqcare.com/").replace(/\/$/, "");
+  const wsUrl = playerConfig?.ws_url || "wss://ws.traqcare.com";
+  if (!token) {
+    return jsonResponse({ error: "Video token is not stored for this dashcam account" }, 503);
+  }
+
+  const playerUrl = `${playerBase}/?${new URLSearchParams({
     token,
-    deviceId: driver.dashcam_imei,
+    deviceId: imei,
     layout: "2",
     autoPlay: "true",
-    wsUrl: "wss://ws.traqcare.com",
+    wsUrl,
     apiUrl: base,
   }).toString()}`;
   return jsonResponse({ url: playerUrl });
