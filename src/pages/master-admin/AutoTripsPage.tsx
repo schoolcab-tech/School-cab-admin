@@ -35,12 +35,12 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { useSchools } from "@/hooks/useSchools";
 import { useSimpleQuery } from "@/hooks/useSimpleQuery";
 import {
   DEFAULT_AUTO_TRIP_SETTINGS,
   getAutoTripEvents,
   getAutoTripRuns,
+  getAutoTripSchools,
   getAutoTripSettings,
   getDriverLabels,
   getDriverTripTimes,
@@ -113,8 +113,8 @@ export default function AutoTripsPage() {
   const [saving, setSaving] = useState(false);
   const [timesSchool, setTimesSchool] = useState<string>("");
 
-  const { data: schoolsData } = useSchools();
-  const schools: any[] = (schoolsData as any[]) ?? [];
+  const schoolsQuery = useSimpleQuery(getAutoTripSchools, []);
+  const schools = Array.isArray(schoolsQuery.data) ? schoolsQuery.data : [];
   const settingsQuery = useSimpleQuery(getAutoTripSettings, []);
   const driversQuery = useSimpleQuery(getDriverLabels, []);
   const runsQuery = useSimpleQuery(() => getAutoTripRuns(date), [date], { refetchInterval: 20000 });

@@ -129,6 +129,19 @@ export async function getAutoTripEvents(options: {
   return data ?? [];
 }
 
+export type AutoTripSchool = { school_id: number; name: string };
+
+// All schools, unpaginated (the shared getSchools() pages 10 at a time and returns an object).
+export async function getAutoTripSchools(): Promise<AutoTripSchool[]> {
+  const { data, error } = await db
+    .from("schools")
+    .select("school_id, name")
+    .is("deleted_at", null)
+    .order("name", { ascending: true });
+  if (error) throw error;
+  return (data ?? []) as AutoTripSchool[];
+}
+
 export async function getDriverLabels(): Promise<DriverLabel[]> {
   const { data, error } = await supabase.from("drivers").select("driver_id, name, cab_number");
   if (error) throw error;
