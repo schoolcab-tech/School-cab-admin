@@ -219,6 +219,12 @@ const navigationItems: NavItem[] = [
     roles: ['master_admin', 'admin'],
   },
   {
+    title: "Auto trips",
+    url: "/master-admin/auto-trips",
+    icon: Zap,
+    roles: ['master_admin', 'admin'],
+  },
+  {
     title: "Performance",
     url: "/master-admin/performance",
     icon: TrendingUp,

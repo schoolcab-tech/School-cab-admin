@@ -121,6 +121,7 @@ async function ingestDashcamFixes(
     const row = positionsByProvider.get(slug)?.get(String(vehicle.dashcam_imei));
     const hasPosition = row && row.lat != null && row.lng != null && row.serverTime;
     const cameraOnline = Boolean(hasPosition && isFresh(row!.serverTime, CAMERA_FRESH_SECONDS) && row!.power !== false);
+    await recordIgnition(vehicle.vehicle_id, row);
 
     const previous = storedById.get(vehicle.driver_id);
     const isNewFix =
@@ -483,6 +484,19 @@ async function claim(driverId: number, alertKey: string, intervalMinutes: number
     "return=representation"
   );
   return Boolean(renewed && renewed.length > 0);
+}
+
+// Feeds the auto trip engine (auto_trip_tick). Engine on/off is stored in
+// vehicle_ignition_state by record_vehicle_ignition. Best effort: a failure here
+// never affects the location sync.
+async function recordIgnition(vehicleId: number, row: Row | undefined) {
+  if (!row || !row.serverTime) return;
+  const raw = row.acc ?? row.ignition;
+  if (raw === undefined || raw === null) return;
+  const on = raw === true || raw === 1 || raw === "1" || String(raw).toLowerCase() === "true" || String(raw).toLowerCase() === "on";
+  await db
+    .rpc("record_vehicle_ignition", { p_vehicle_id: vehicleId, p_on: on, p_at: row.serverTime })
+    .catch(() => null);
 }
 
 function cameraOfflineLongEnough(driver: Row, location: Row) {
