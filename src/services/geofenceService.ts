@@ -62,6 +62,29 @@ const toAlert = (row: any): TripGeofenceAlert => ({
   radius_m: Number(row.radius_m),
 });
 
+export type GeofenceSchool = {
+  school_id: number;
+  name: string;
+  latitude: number | null;
+  longitude: number | null;
+};
+
+/** Lightweight school list for the geofence editor (id, name, location). */
+export async function getGeofenceSchools(): Promise<GeofenceSchool[]> {
+  const { data, error } = await db
+    .from("schools")
+    .select("school_id, name, latitude, longitude")
+    .is("deleted_at", null)
+    .order("name", { ascending: true });
+  if (error) throw error;
+  return (data || []).map((row: any) => ({
+    school_id: Number(row.school_id),
+    name: row.name || `School #${row.school_id}`,
+    latitude: row.latitude != null ? Number(row.latitude) : null,
+    longitude: row.longitude != null ? Number(row.longitude) : null,
+  }));
+}
+
 export async function getGeofences(): Promise<TripGeofence[]> {
   const { data, error } = await db
     .from("trip_geofences")

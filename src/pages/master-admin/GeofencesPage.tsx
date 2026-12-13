@@ -49,7 +49,6 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { useSchools } from "@/hooks/useSchools";
 import { useSimpleQuery } from "@/hooks/useSimpleQuery";
 import {
   GEOFENCE_RADIUS_MAX_M,
@@ -58,10 +57,12 @@ import {
   deleteGeofence,
   formatDistance,
   getGeofenceAlerts,
+  getGeofenceSchools,
   getGeofences,
   googleMapsLink,
   saveGeofence,
   setGeofenceActive,
+  type GeofenceSchool,
   type TripGeofence,
   type TripGeofenceAlert,
 } from "@/services/geofenceService";
@@ -164,7 +165,11 @@ export default function GeofencesPage() {
   const alertsQuery = useSimpleQuery(() => getGeofenceAlerts({ limit: 200 }), [], {
     refetchInterval: 30000,
   });
-  const { data: schools } = useSchools();
+  const { data: schoolsData } = useSimpleQuery(getGeofenceSchools, []);
+  const schools = useMemo<GeofenceSchool[]>(
+    () => (Array.isArray(schoolsData) ? schoolsData : []),
+    [schoolsData]
+  );
 
   const fences = fencesQuery.data ?? [];
   const alerts = alertsQuery.data ?? [];
@@ -172,7 +177,7 @@ export default function GeofencesPage() {
 
   const schoolNames = useMemo(() => {
     const map = new Map<number, string>();
-    for (const s of (schools as any[]) ?? []) map.set(Number(s.school_id), s.name);
+    for (const s of schools) map.set(s.school_id, s.name);
     return map;
   }, [schools]);
 
@@ -404,7 +409,7 @@ export default function GeofencesPage() {
       <GeofenceEditor
         open={editorOpen}
         fence={editing}
-        schools={(schools as any[]) ?? []}
+        schools={schools}
         fallbackCenter={
           fences[0] ? [fences[0].center_latitude, fences[0].center_longitude] : DEFAULT_CENTER
         }
@@ -553,7 +558,7 @@ function GeofenceEditor({
 }: {
   open: boolean;
   fence: TripGeofence | null;
-  schools: any[];
+  schools: GeofenceSchool[];
   fallbackCenter: [number, number];
   onClose: () => void;
   onSaved: () => void;
