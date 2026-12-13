@@ -14,6 +14,7 @@ import {
 import { Badge } from "@/components/ui/badge"
 import { useAuth } from "@/contexts/auth-context"
 import { ModeratorSchoolSwitcher } from "@/components/ModeratorSchoolSwitcher"
+import { GeofenceAlertsBell } from "@/components/GeofenceAlertsBell"
 import { useNavigate } from "react-router-dom"
 import { toast } from "sonner"
 
@@ -64,6 +65,9 @@ export function DashboardLayout({ children }: DashboardLayoutProps) {
 
             {/* Right side actions */}
             <div className="flex items-center gap-4">
+              {/* Trip geofence exit alerts (platform admins only; hidden otherwise) */}
+              <GeofenceAlertsBell />
+
               {/* Notifications */}
               <Button variant="ghost" size="icon" className="relative">
                 <Bell className="h-4 w-4" />

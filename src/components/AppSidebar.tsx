@@ -9,6 +9,7 @@ import {
   LayoutDashboard,
   LogOut,
   MapPin,
+  MapPinOff,
   Phone,
   Route,
   Settings,
@@ -209,6 +210,12 @@ const navigationItems: NavItem[] = [
     title: "Dashcam",
     url: "/master-admin/dashcam",
     icon: Video,
+    roles: ['master_admin', 'admin'],
+  },
+  {
+    title: "Geofences",
+    url: "/master-admin/geofences",
+    icon: MapPinOff,
     roles: ['master_admin', 'admin'],
   },
   {
