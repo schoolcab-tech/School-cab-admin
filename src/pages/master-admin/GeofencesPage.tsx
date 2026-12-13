@@ -352,7 +352,8 @@ export default function GeofencesPage() {
               </Card>
 
               <Card className="lg:col-span-3 overflow-hidden">
-                <div className="h-[460px]">
+                {/* isolate: keep Leaflet's high z-index panes below dialogs and menus */}
+                <div className="relative isolate h-[460px]">
                   <MapContainer center={DEFAULT_CENTER} zoom={11} className="h-full w-full">
                     <TileLayer attribution={TILE_ATTRIBUTION} url={TILE_URL} />
                     <FitCircles
@@ -746,7 +747,7 @@ function GeofenceEditor({
             </div>
           </div>
 
-          <div className="h-[380px] overflow-hidden rounded-md border md:col-span-3">
+          <div className="relative isolate h-[380px] overflow-hidden rounded-md border md:col-span-3">
             {open && (
               <MapContainer center={center} zoom={14} className="h-full w-full">
                 <TileLayer attribution={TILE_ATTRIBUTION} url={TILE_URL} />
