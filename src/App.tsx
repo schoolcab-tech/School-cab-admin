@@ -88,6 +88,7 @@ import FleetOwnersPage from "./pages/master-admin/FleetOwnersPage";
 import LiveTrackingPage from "./pages/master-admin/LiveTrackingPage";
 import DashcamPage from "./pages/master-admin/DashcamPage";
 import GeofencesPage from "./pages/master-admin/GeofencesPage";
+import AutoTripsPage from "./pages/master-admin/AutoTripsPage";
 import DriverTrackingDetailPage from "./pages/tracking/DriverTrackingDetailPage";
 import SchoolAdminsPage from "./pages/master-admin/SchoolAdminsPage";
 import PlatformAdminsPage from "./pages/master-admin/PlatformAdminsPage";
@@ -533,6 +534,14 @@ const AppRoutes = () => {
         element={
           <RoleBasedRoute allowedRoles={["master_admin", "admin"]}>
             <LiveTrackingPage />
+          </RoleBasedRoute>
+        }
+      />
+      <Route
+        path="/master-admin/auto-trips"
+        element={
+          <RoleBasedRoute allowedRoles={["master_admin", "admin"]}>
+            <AutoTripsPage />
           </RoleBasedRoute>
         }
       />
