@@ -60,6 +60,40 @@ serve(async (req) => {
       .eq("is_active", true);
     allowed = Boolean(admins?.length);
   }
+  if (!allowed && (role === "sub_admin" || role === "moderator")) {
+    const { data: flag } = await admin
+      .from("schools")
+      .select("staff_dashcam_access, moderator_id")
+      .eq("school_id", schoolId)
+      .maybeSingle();
+    if (flag?.staff_dashcam_access === true) {
+      if (role === "sub_admin") {
+        const { data: owner } = await admin
+          .from("fleet_owners")
+          .select("owner_id")
+          .eq("user_id", userId)
+          .eq("is_active", true)
+          .maybeSingle();
+        if (owner?.owner_id != null) {
+          const { data: maps } = await admin
+            .from("fleet_cab_mappings")
+            .select("mapping_id")
+            .eq("owner_id", owner.owner_id)
+            .eq("driver_id", driverId)
+            .eq("is_active", true);
+          allowed = Boolean(maps?.length);
+        }
+      } else {
+        const { data: mod } = await admin
+          .from("moderators")
+          .select("moderator_id")
+          .eq("user_id", userId)
+          .eq("is_active", true)
+          .maybeSingle();
+        allowed = mod?.moderator_id != null && Number(flag.moderator_id) === Number(mod.moderator_id);
+      }
+    }
+  }
   if (!allowed && Number.isInteger(studentId)) {
     const { data: student } = await admin
       .from("students")
