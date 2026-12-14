@@ -48,6 +48,7 @@ export async function vehiclePlayerPayload({
       userId: user.id,
       schoolId,
       studentId,
+      driverId,
     });
     if (!allowed) return { status: 403, body: { error: "Dashcam access denied" } };
 
@@ -106,7 +107,7 @@ async function getUser(jwt) {
   return user;
 }
 
-async function callerCanWatch({ key, userJwt, userId, schoolId, studentId }) {
+async function callerCanWatch({ key, userJwt, userId, schoolId, studentId, driverId }) {
   const roles = await restGet(
     key,
     `user_roles?select=role&user_id=eq.${userId}`,
@@ -120,7 +121,40 @@ async function callerCanWatch({ key, userJwt, userId, schoolId, studentId }) {
       `school_admins?select=school_admin_id&user_id=eq.${userId}&school_id=eq.${schoolId}&is_active=eq.true`,
       userJwt
     );
-    return rows.length > 0;
+    if (rows.length > 0) return true;
+  }
+  if (role === "sub_admin" || role === "moderator") {
+    const flag = await restGet(
+      key,
+      `schools?select=staff_dashcam_access,moderator_id&school_id=eq.${schoolId}`,
+      userJwt
+    );
+    if (flag[0]?.staff_dashcam_access === true) {
+      if (role === "sub_admin") {
+        const owners = await restGet(
+          key,
+          `fleet_owners?select=owner_id&user_id=eq.${userId}&is_active=eq.true`,
+          userJwt
+        );
+        const ownerId = owners[0]?.owner_id;
+        if (ownerId != null && Number.isInteger(driverId)) {
+          const maps = await restGet(
+            key,
+            `fleet_cab_mappings?select=mapping_id&owner_id=eq.${ownerId}&driver_id=eq.${driverId}&is_active=eq.true`,
+            userJwt
+          );
+          if (maps.length > 0) return true;
+        }
+      } else {
+        const mods = await restGet(
+          key,
+          `moderators?select=moderator_id&user_id=eq.${userId}&is_active=eq.true`,
+          userJwt
+        );
+        const modId = mods[0]?.moderator_id;
+        if (modId != null && Number(flag[0]?.moderator_id) === Number(modId)) return true;
+      }
+    }
   }
   if (!Number.isInteger(studentId)) return false;
   const students = await restGet(
