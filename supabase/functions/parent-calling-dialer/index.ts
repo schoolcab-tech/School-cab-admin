@@ -14,9 +14,14 @@ import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 // Optional:
 //   LEADS_SHEET_TAB (default "Sheet1"), DIALER_MAX_CALLS_PER_RUN (default 10),
 //   DIALER_START_AFTER (ISO time; older leads are marked skipped_existing),
-//   DIALER_DRY_RUN ("true" = only report who would be called; no calls, no sheet or table changes).
+//   DIALER_DRY_RUN ("true" = only report who would be called; no calls, no sheet or table changes),
+//   FOLLOWUPS_ENABLED ("true" = also place due rows from parent_calling_followups, and send the
+//   memory agent variables previous_call_summary / call_count / followup_reason / is_followup on
+//   every call. Default off: follow-ups are scheduled by the webhook but nobody is called).
 // To call a lead again, type "retry" in its call_status cell.
 // POST {"force": true} with the dialer secret skips the 08:00–22:00 check (for testing).
+// POST {"force": true, "only_phone": "+9198..."} also limits the run to that one number:
+// only its sheet row and its follow-ups are considered, so nobody else is called.
 
 type Row = Record<string, any>;
 
@@ -75,6 +80,13 @@ function istParts(d = new Date()) {
 function istString(d = new Date()) {
   const ist = new Date(d.getTime() + 330 * 60_000);
   return ist.toISOString().replace("T", " ").slice(0, 16) + " IST";
+}
+
+// Follow-ups go out only 10:00–20:30 IST (a forced run skips this, for testing).
+function inFollowupWindow(d = new Date()) {
+  const { hour, minute } = istParts(d);
+  const mins = hour * 60 + minute;
+  return mins >= 10 * 60 && mins <= 20 * 60 + 30;
 }
 
 function inCallingWindow(d = new Date()) {
@@ -155,12 +167,37 @@ class Sheet {
     return (body.values ?? []) as string[][];
   }
 
+  maxCol = -1;
+
   set(rowIndex: number, colIndex: number, value: string) {
+    this.maxCol = Math.max(this.maxCol, colIndex);
     this.updates.push({ range: `${this.tab}!${colLetter(colIndex)}${rowIndex + 1}`, values: [[value]] });
+  }
+
+  // A new tab has only 26 columns (A–Z). Add columns so our four fit after the last one.
+  private async ensureColumns(count: number) {
+    const r = await fetch(`https://sheets.googleapis.com/v4/spreadsheets/${this.id}?fields=sheets.properties`, {
+      headers: { Authorization: `Bearer ${this.token}` },
+    });
+    const body = await r.json();
+    if (!r.ok) throw new Error(`Sheet properties: ${JSON.stringify(body)}`);
+    const props = (body.sheets ?? []).map((x: Row) => x.properties).find((x: Row) => x.title === this.tab);
+    if (!props) throw new Error(`Sheet tab not found: ${this.tab}`);
+    const have = Number(props.gridProperties?.columnCount ?? 0);
+    if (have >= count) return;
+    const u = await fetch(`https://sheets.googleapis.com/v4/spreadsheets/${this.id}:batchUpdate`, {
+      method: "POST",
+      headers: { Authorization: `Bearer ${this.token}`, "Content-Type": "application/json" },
+      body: JSON.stringify({
+        requests: [{ appendDimension: { sheetId: props.sheetId, dimension: "COLUMNS", length: count - have } }],
+      }),
+    });
+    if (!u.ok) throw new Error(`Sheet add columns: ${await u.text()}`);
   }
 
   async flush() {
     if (!this.updates.length) return;
+    if (this.maxCol >= 26) await this.ensureColumns(this.maxCol + 1);
     const r = await fetch(this.url("values:batchUpdate"), {
       method: "POST",
       headers: { Authorization: `Bearer ${this.token}`, "Content-Type": "application/json" },
@@ -201,7 +238,25 @@ function leadSource(platform: string): string {
   return p ? `${p} ad` : "Meta ad";
 }
 
-async function placeCall(phone: string, parentName: string, source: string, sheetLeadId: string) {
+// The cold-call greeting, also sent as the agent variable opening_line so the agent's
+// greeting can be just {opening_line} and change on follow-ups.
+const COLD_GREETING =
+  "Hi, Aakash this side, calling from SchoolCab. You must be looking for a safe and reliable school-commute partner for your child, and that is why I have called you. Is it a good time?";
+
+// Follow-up opening. The platform plays the agent's greeting itself, so a
+// follow-up with notes from an earlier conversation replaces it here instead of
+// replaying the cold-call greeting. No notes (never connected): normal greeting.
+function followupGreeting(reason: string, parentName: string, summary: string, lateMin = 0): string | null {
+  if (!summary.trim()) return null;
+  const hi = parentName ? `Hi ${parentName} ji` : "Hi";
+  // "around this time" only if the call is going out close to the time they asked for.
+  if (reason === "callback_requested" && lateMin <= 60) {
+    return `${hi}, Aakash this side from SchoolCab. You had asked me to call you back around this time. Is it a good time now?`;
+  }
+  return `${hi}, Aakash this side from SchoolCab. We spoke earlier about your child's school commute. Is it a good time now?`;
+}
+
+async function placeCall(phone: string, agentVariables: Row, metadata: Row, initialBotMessage: string | null = null) {
   const url = `https://apps.sarvam.ai/api/outbounds/v1/orgs/${env("SARVAM_ORG_ID")}/workspaces/${
     env("SARVAM_WORKSPACE_ID")
   }/outbounds`;
@@ -213,17 +268,13 @@ async function placeCall(phone: string, parentName: string, source: string, shee
         connection_id: env("SARVAM_CONNECTION_ID"),
         agent_phone_number: env("SARVAM_AGENT_PHONE_NUMBER"),
       },
-      agent_variables: { parent_name: parentName, child_name: "", lead_source: source },
+      agent_variables: agentVariables,
+      ...(initialBotMessage ? { app_overrides: { initial_bot_message: initialBotMessage } } : {}),
     },
     user_config: { user_phone_number: phone },
     webhook_config: {
       url: WEBHOOK_URL,
-      metadata: {
-        source: "sheet_auto_dialer",
-        sheet_lead_id: sheetLeadId,
-        user_phone_number: phone,
-        parent_name: parentName,
-      },
+      metadata: { user_phone_number: phone, ...metadata },
     },
   };
   const r = await fetch(url, {
@@ -238,9 +289,199 @@ async function placeCall(phone: string, parentName: string, source: string, shee
   return String(parsed.attempt_id);
 }
 
+// ---------- payment reminders ----------
+// POST {"mode": "payment_reminder"} (cron "parent-calling-payment-reminder", 11:00 IST daily).
+// Calls hot leads who were sent the payment link at least 20 hours ago and are not marked
+// paid, at most once a day and PAYMENT_REMINDER_MAX times in all. Only while the secret
+// PAYMENT_REMINDER_ENABLED is "true" (a forced only_phone test skips that switch and the
+// 10:00–20:30 window, but not the other rules unless "force" is set).
+// Optional secrets: PAYMENT_REMINDER_MAX (default 7), PAYMENT_REMINDER_MAX_PER_RUN (default 30).
+// The agent must have the variable call_purpose (Sarvam may refuse calls with unknown variables).
+
+function istDate(d: Date) {
+  return new Date(d.getTime() + 330 * 60_000).toISOString().slice(0, 10);
+}
+
+// Call notes for the agent, without lines that quote the agent itself or bracketed notes:
+// older notes copied the agent's lines, and the agent then repeats them word for word.
+function cleanNotes(summary: string): string {
+  return summary
+    .split("\n")
+    .filter((l) => !/^\s*Aakash:/.test(l) && !/^\s*Last lines:\s*$/.test(l))
+    .map((l) => l.replace(/\([^)]*\)/g, "").trimEnd())
+    .filter((l) => l.trim())
+    .join("\n")
+    .slice(0, 1400);
+}
+
+// Sarvam plays the greeting (opening_line) as fixed audio, and the agent's LLM does not
+// count it as something it said: with the full reminder as the greeting, Aakash kept
+// greeting again on every turn. So the greeting is only a short "Hello … ji?", and the
+// prompt has Aakash say the payment reminder himself as his first reply (then it is in
+// his own history and he moves on).
+function paymentReminderOpening(parentName: string, _sentAt: Date | null): string {
+  return parentName ? `Hello ${parentName} ji?` : "Hello?";
+}
+
+async function paymentReminders(force: boolean, onlyPhone: string | null): Promise<Response> {
+  const enabled = env("PAYMENT_REMINDER_ENABLED").toLowerCase() === "true";
+  if (!enabled && !(force && onlyPhone)) {
+    return json({ ok: true, mode: "payment_reminder", skipped: "PAYMENT_REMINDER_ENABLED is not true", at: istString() });
+  }
+  if (!force && !inFollowupWindow()) {
+    return json({ ok: true, mode: "payment_reminder", skipped: "outside 10:00–20:30 IST", at: istString() });
+  }
+  const missing = [
+    "SARVAM_API_KEY", "SARVAM_ORG_ID", "SARVAM_WORKSPACE_ID", "SARVAM_APP_ID",
+    "SARVAM_APP_VERSION", "SARVAM_CONNECTION_ID", "SARVAM_AGENT_PHONE_NUMBER",
+  ].filter((k) => !env(k));
+  if (missing.length) return json({ error: `Missing secrets: ${missing.join(", ")}` }, 500);
+
+  const dryRun = env("DIALER_DRY_RUN").toLowerCase() === "true";
+  const maxTotal = Number(env("PAYMENT_REMINDER_MAX") || "7") || 7;
+  const maxPerRun = Number(env("PAYMENT_REMINDER_MAX_PER_RUN") || "30") || 30;
+  const followupsEnabled = env("FOLLOWUPS_ENABLED").toLowerCase() === "true";
+  const openingLineVar = env("OPENING_LINE_VAR").toLowerCase() === "true";
+  const now = new Date();
+  const today = istDate(now);
+  const linkBefore = new Date(now.getTime() - 20 * 3_600_000).toISOString();
+
+  // Link sent (hot or warm) at least 20 hours ago, not marked paid or "says paid", still open to calls.
+  const leads = await db.get(
+    "parent_calling_leads?select=id,phone,parent_name,child_name,outcome_tag,lead_status,follow_up_status," +
+      "link_sent_at,payment_status,payment_reminder_count,last_payment_reminder_at,payment_reminder_snooze_until" +
+      "&deleted_at=is.null&follow_up_status=in.(link_sent,reminded)" +
+      "&or=(payment_status.is.null,payment_status.eq.not_paid)" +
+      (force && onlyPhone ? "" : `&link_sent_at=lte.${encodeURIComponent(linkBefore)}`) +
+      `&payment_reminder_count=lt.${maxTotal}` +
+      (onlyPhone ? `&phone=eq.${encodeURIComponent(onlyPhone)}` : "") +
+      "&order=link_sent_at.asc&limit=500",
+  );
+
+  // Hot = the lead is tagged hot now, or any call with this parent was tagged hot.
+  const phones = leads.map((l) => l.phone).filter(Boolean);
+  const hotPhones = new Set<string>();
+  for (let i = 0; i < phones.length; i += 100) {
+    const chunk = phones.slice(i, i + 100).map((p) => `"${p}"`).join(",");
+    const rows = await db.get(
+      `parent_calling_calls?select=phone&outcome_tag=eq.hot_link_sent&deleted_at=is.null&phone=in.(${encodeURIComponent(chunk)})`,
+    );
+    for (const r of rows) hotPhones.add(r.phone);
+  }
+
+  const results: Row[] = [];
+  const calledThisRun = new Set<string>();
+  let calls = 0;
+  for (const l of leads) {
+    const phone = normalizePhone(String(l.phone ?? ""));
+    const skip = (reason: string) => results.push({ phone: l.phone, status: reason });
+    if (!phone) { skip("skipped_invalid_phone"); continue; }
+    if (calledThisRun.has(phone)) { skip("skipped_called_this_run"); continue; }
+    if (l.outcome_tag !== "hot_link_sent" && !hotPhones.has(l.phone)) { skip("skipped_not_hot"); continue; }
+    if (["do_not_call", "invalid"].includes(l.outcome_tag) || ["do_not_call", "not_interested"].includes(l.lead_status)) {
+      skip("skipped_dnc_or_not_interested");
+      continue;
+    }
+    if (!force && l.last_payment_reminder_at && istDate(new Date(l.last_payment_reminder_at)) === today) {
+      skip("skipped_already_today");
+      continue;
+    }
+    // The parent asked to be called later: wait until that day (a forced test ignores it).
+    if (!force && l.payment_reminder_snooze_until && istDate(new Date(l.payment_reminder_snooze_until)) > today) {
+      skip(`snoozed_until_${istDate(new Date(l.payment_reminder_snooze_until))}`);
+      continue;
+    }
+    if (calls >= maxPerRun) { skip("waiting_run_limit"); continue; }
+
+    const enc = encodeURIComponent(phone);
+    const [dnc, recent, queued] = await Promise.all([
+      db.get(`parent_calling_leads?select=id&phone=eq.${enc}&outcome_tag=eq.do_not_call&limit=1`),
+      // Talked to (or rung) in the last 4 hours: leave it for tomorrow.
+      force ? Promise.resolve([]) : db.get(
+        `parent_calling_calls?select=id&phone=eq.${enc}&created_at=gte.${encodeURIComponent(new Date(now.getTime() - 4 * 3_600_000).toISOString())}&limit=1`,
+      ),
+      // A regular follow-up in flight or due within the hour takes priority.
+      db.get(
+        `parent_calling_followups?select=id&phone=eq.${enc}&or=(status.eq.calling,and(status.eq.pending,due_at.lte.${
+          encodeURIComponent(new Date(now.getTime() + 3_600_000).toISOString())
+        }))&limit=1`,
+      ),
+    ]);
+    if (dnc.length) { skip("skipped_dnc"); continue; }
+    if (recent.length) { skip("skipped_called_last_4h"); continue; }
+    if (queued.length) { skip("skipped_followup_due"); continue; }
+
+    const parentName = firstName(String(l.parent_name ?? ""));
+    const opening = paymentReminderOpening(parentName, l.link_sent_at ? new Date(l.link_sent_at) : null);
+    if (dryRun) {
+      results.push({ phone, status: "would_call", reminder_no: (l.payment_reminder_count ?? 0) + 1, opening });
+      calls++;
+      continue;
+    }
+
+    // Claim: only if nobody else stamped it today (another run).
+    const claimFilter = force
+      ? ""
+      : `&or=(last_payment_reminder_at.is.null,last_payment_reminder_at.lt.${encodeURIComponent(`${today}T00:00:00+05:30`)})`;
+    const claimed = await db.send(
+      `parent_calling_leads?id=eq.${l.id}${claimFilter}`,
+      "PATCH",
+      { last_payment_reminder_at: now.toISOString(), payment_reminder_count: (l.payment_reminder_count ?? 0) + 1 },
+      "return=representation",
+    );
+    if (!claimed?.length) { skip("skipped_claimed_by_other_run"); continue; }
+
+    calls++;
+    calledThisRun.add(phone);
+    try {
+      const mem = followupsEnabled
+        ? (await db.get(
+          `parent_calling_memory?select=summary,call_count,last_variables&phone=eq.${enc}`,
+        ))[0] ?? {}
+        : {};
+      const vars: Row = {
+        parent_name: parentName,
+        child_name: String(mem.last_variables?.child_name ?? l.child_name ?? ""),
+        lead_source: "",
+        call_purpose: "payment_reminder",
+      };
+      if (followupsEnabled) {
+        // is_followup stays "no": the follow-up rules in the prompt are about saying an
+        // opening, and this call's opening is already sent as the first message below.
+        Object.assign(vars, {
+          previous_call_summary: cleanNotes(String(mem.summary ?? "")),
+          call_count: String(mem.call_count ?? 0),
+          followup_reason: "",
+          is_followup: "no",
+        });
+      }
+      if (openingLineVar) vars.opening_line = opening;
+      const attemptId = await placeCall(phone, vars, {
+        source: "payment_reminder_dialer",
+        call_purpose: "payment_reminder",
+        lead_id: l.id,
+        reminder_no: (l.payment_reminder_count ?? 0) + 1,
+        parent_name: parentName,
+      }, opening);
+      results.push({ phone, status: "called", attemptId, reminder_no: (l.payment_reminder_count ?? 0) + 1 });
+    } catch (err) {
+      const message = err instanceof Error ? err.message : String(err);
+      console.error("Payment reminder call failed", phone.slice(-4), message);
+      // Not placed: give the count back so a Sarvam error does not use up a reminder.
+      await db.send(`parent_calling_leads?id=eq.${l.id}`, "PATCH", {
+        payment_reminder_count: l.payment_reminder_count ?? 0,
+        last_payment_reminder_at: l.last_payment_reminder_at ?? null,
+      }).catch(() => {});
+      results.push({ phone, status: "failed", error: message.slice(0, 300) });
+    }
+  }
+
+  return json({ ok: true, mode: "payment_reminder", at: istString(), dryRun, enabled, candidates: leads.length, calls, results });
+}
+
 // ---------- main ----------
 
-serve(async (req) => {
+async function handle(req: Request): Promise<Response> {
   if (req.method !== "POST") return json({ error: "Method not allowed" }, 405);
 
   let secret: string | null;
@@ -256,8 +497,21 @@ serve(async (req) => {
 
   const reqBody = await req.json().catch(() => ({}));
   const force = reqBody?.force === true;
+  const onlyPhone = typeof reqBody?.only_phone === "string" ? normalizePhone(reqBody.only_phone) : null;
+  if (reqBody?.only_phone && !onlyPhone) return json({ error: "only_phone is not a valid Indian mobile number" }, 400);
+  if (reqBody?.mode === "payment_reminder") return await paymentReminders(force, onlyPhone);
   if (!force && !inCallingWindow()) {
     return json({ ok: true, skipped: "outside 08:00–22:00 IST", at: istString() });
+  }
+  // {"tab": "Link Pending Calls"}: work through another tab of the same file. Numbers the
+  // dialer called before are called again there (not skipped_duplicate); do-not-call is
+  // still skipped, and anyone called in the last 24 hours or with a follow-up queued
+  // waits for a later run. Follow-ups are placed only by the main run (no "tab").
+  // Dialling from such a tab needs LINK_PENDING_ENABLED=true (or a forced only_phone test).
+  const tabParam = typeof reqBody?.tab === "string" && reqBody.tab.trim() ? reqBody.tab.trim() : null;
+  const recallTab = !!tabParam && tabParam !== (env("LEADS_SHEET_TAB") || "Sheet1");
+  if (recallTab && env("LINK_PENDING_ENABLED").toLowerCase() !== "true" && !(force && onlyPhone)) {
+    return json({ ok: true, skipped: "LINK_PENDING_ENABLED is not true", tab: tabParam, at: istString() });
   }
 
   const missing = [
@@ -274,10 +528,15 @@ serve(async (req) => {
   if (missing.length) return json({ error: `Missing secrets: ${missing.join(", ")}` }, 500);
 
   const dryRun = env("DIALER_DRY_RUN").toLowerCase() === "true";
-  const maxCalls = Number(env("DIALER_MAX_CALLS_PER_RUN") || "10");
+  const maxCalls = Number(
+    (recallTab ? env("LINK_PENDING_MAX_CALLS_PER_RUN") : "") || env("DIALER_MAX_CALLS_PER_RUN") || "10",
+  );
   const startAfter = env("DIALER_START_AFTER") ? Date.parse(env("DIALER_START_AFTER")) : null;
+  const followupsEnabled = env("FOLLOWUPS_ENABLED").toLowerCase() === "true";
+  // OPENING_LINE_VAR=true: also send opening_line (add it to the agent first, or Sarvam may refuse the call).
+  const openingLineVar = env("OPENING_LINE_VAR").toLowerCase() === "true";
 
-  const sheet = new Sheet(await googleToken(), env("LEADS_SHEET_ID"), env("LEADS_SHEET_TAB") || "Sheet1");
+  const sheet = new Sheet(await googleToken(), env("LEADS_SHEET_ID"), tabParam ?? (env("LEADS_SHEET_TAB") || "Sheet1"));
   const rows = await sheet.read();
   if (!rows.length) return json({ ok: true, leads: 0 });
 
@@ -327,6 +586,24 @@ serve(async (req) => {
 
   // 2. Find new leads and call them.
   const summary: Row[] = [];
+  const calledThisRun = new Set<string>(); // phones already rung in this run
+  // With only_phone: report every row that mentions that number, and why it was or wasn't called.
+  const onlyPhoneDebug: Row[] = [];
+  if (onlyPhone) {
+    const digits = onlyPhone.slice(3);
+    rows.forEach((r, ri) => {
+      if (ri === 0 || !r.some((c) => (c ?? "").includes(digits))) return;
+      onlyPhoneDebug.push({
+        row: ri + 1,
+        id: cell(r, idCol),
+        phone_cell: cell(r, phoneCol),
+        phone_normalized: normalizePhone(cell(r, phoneCol)),
+        call_status: cell(r, ourCol[STATUS_COL]),
+        columns_with_number: r.map((c, i) => ((c ?? "").includes(digits) ? header[i] || colLetter(i) : null))
+          .filter(Boolean),
+      });
+    });
+  }
   let calls = 0;
   for (let ri = 1; ri < rows.length; ri++) {
     const r = rows[ri];
@@ -342,11 +619,13 @@ serve(async (req) => {
     const createdRaw = cell(r, createdCol);
     const created = createdRaw ? Date.parse(createdRaw) : NaN;
     const phone = normalizePhone(cell(r, phoneCol));
+    if (onlyPhone && phone !== onlyPhone) continue;
 
     let status: string;
     if (!phone || cell(r, phoneCol).toLowerCase().includes("test lead")) status = "skipped_invalid";
-    else if (!retry && startAfter && Number.isFinite(created) && created < startAfter) status = "skipped_existing";
-    else if (!retry && noteCols.some((i) => cell(r, i))) status = "skipped_manual";
+    else if (!retry && !recallTab && startAfter && Number.isFinite(created) && created < startAfter) {
+      status = "skipped_existing";
+    } else if (!retry && !recallTab && noteCols.some((i) => cell(r, i))) status = "skipped_manual";
     else status = "calling";
 
     if (status === "calling") {
@@ -354,7 +633,18 @@ serve(async (req) => {
         `parent_calling_leads?select=id&phone=eq.${encodeURIComponent(phone!)}&outcome_tag=eq.do_not_call&limit=1`,
       );
       if (dnc.length) status = "skipped_dnc";
-      else if (!retry) {
+      else if (recallTab) {
+        // Not twice in a day: leave the row blank and try again on a later run.
+        const since = new Date(Date.now() - 86_400_000).toISOString();
+        const [recent, queued] = await Promise.all([
+          db.get(`parent_calling_calls?select=id&phone=eq.${encodeURIComponent(phone!)}&created_at=gte.${encodeURIComponent(since)}&limit=1`),
+          db.get(`parent_calling_followups?select=id&phone=eq.${encodeURIComponent(phone!)}&status=in.(pending,calling)&limit=1`),
+        ]);
+        if (recent.length || queued.length) {
+          summary.push({ row: ri + 1, status: "deferred_recent" });
+          continue;
+        }
+      } else if (!retry) {
         const prior = await db.get(
           `parent_calling_sheet_leads?select=id&phone=eq.${encodeURIComponent(phone!)}&status=eq.called&limit=1`,
         );
@@ -422,7 +712,57 @@ serve(async (req) => {
     calls++;
     const now = new Date();
     try {
-      const attemptId = await placeCall(phone!, firstName(fullName), leadSource(platform), leadId);
+      const parentName = firstName(fullName);
+      const agentVars: Row = { parent_name: parentName, child_name: "", lead_source: leadSource(platform) };
+      let openingOverride: string | null = null;
+      // The memory variables exist in Sarvam only once FOLLOWUPS_ENABLED is switched on.
+      if (followupsEnabled) {
+        Object.assign(agentVars, { previous_call_summary: "", call_count: "0", followup_reason: "", is_followup: "no" });
+        if (openingLineVar) agentVars.opening_line = COLD_GREETING;
+        // A parent we spoke to before (link-pending tab): open as a follow-up, with the notes.
+        let mem: Row | null = recallTab
+          ? (await db.get(
+            `parent_calling_memory?select=summary,call_count,last_variables&phone=eq.${encodeURIComponent(phone!)}`,
+          ))[0] ?? null
+          : null;
+        if (recallTab && !mem?.summary) {
+          // Calls from before call memory existed: build notes from the lead record.
+          const lead = (await db.get(
+            `parent_calling_leads?select=child_name,child_class,school_name,pickup_area,main_pain,objection_codes,fee_quoted,outcome_tag,call_summary,connectivity_status&phone=eq.${
+              encodeURIComponent(phone!)
+            }`,
+          ))[0];
+          if (lead?.call_summary && lead.connectivity_status === "connected") {
+            const facts = [
+              ["Child", lead.child_name], ["Class", lead.child_class], ["School", lead.school_name],
+              ["Area", lead.pickup_area], ["Main problem", lead.main_pain], ["Objections", lead.objection_codes],
+              ["Fee quoted", lead.fee_quoted], ["Outcome", lead.outcome_tag],
+            ].filter(([, v]) => v !== null && v !== undefined && String(v).trim()).map(([k, v]) => `- ${k}: ${v}`);
+            mem = {
+              summary: [...facts, `- Agent summary: ${lead.call_summary}`].join("\n").slice(0, 1400),
+              call_count: 1,
+              last_variables: { child_name: lead.child_name },
+            };
+          }
+        }
+        if (mem?.summary) {
+          openingOverride = followupGreeting("link_pending", parentName, mem.summary);
+          Object.assign(agentVars, {
+            child_name: String(mem.last_variables?.child_name ?? ""),
+            previous_call_summary: mem.summary,
+            call_count: String(mem.call_count ?? 0),
+            followup_reason: "link_pending",
+            is_followup: "yes",
+          });
+          if (openingLineVar && openingOverride) agentVars.opening_line = openingOverride;
+        }
+      }
+      const attemptId = await placeCall(phone!, agentVars, {
+        source: "sheet_auto_dialer",
+        sheet_lead_id: leadId,
+        parent_name: parentName,
+        ...(recallTab ? { tab: tabParam } : {}),
+      }, openingOverride);
       await db.send(`parent_calling_sheet_leads?sheet_lead_id=eq.${encodeURIComponent(leadId)}`, "PATCH", {
         status: "called",
         attempt_id: attemptId,
@@ -432,6 +772,7 @@ serve(async (req) => {
       sheet.set(ri, ourCol[CALLED_AT_COL], istString(now));
       sheet.set(ri, ourCol[ATTEMPT_COL], attemptId);
       summary.push({ row: ri + 1, status: "called", attemptId });
+      calledThisRun.add(phone!);
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err);
       console.error("Call failed", ri + 1, message);
@@ -447,10 +788,136 @@ serve(async (req) => {
     }
   }
 
+  // 3. Follow-ups that are due (scheduled by parent-calling-webhook), sharing the same budget.
+  const followups: Row[] = [];
+  let followupError: string | null = null;
+  try {
+    const followupWindow = !recallTab && (force || inFollowupWindow());
+    if (!followupWindow) {
+      followups.push({ status: recallTab ? "followups_run_in_main_dialer" : "outside_followup_window_10:00-20:30" });
+    }
+    const due = !followupWindow ? [] : await db.get(
+      `parent_calling_followups?select=*&status=eq.pending&due_at=lte.${
+        encodeURIComponent(new Date().toISOString())
+      }${onlyPhone ? `&phone=eq.${encodeURIComponent(onlyPhone)}` : ""}&order=due_at.asc&limit=50`,
+    );
+    for (const f of due) {
+      // Never ring the same parent twice in one run; the follow-up waits for the next run.
+      if (calledThisRun.has(f.phone)) {
+        followups.push({ id: f.id, phone: f.phone, status: "waiting_called_this_run" });
+        continue;
+      }
+      const dnc = await db.get(
+        `parent_calling_leads?select=id&phone=eq.${encodeURIComponent(f.phone)}&outcome_tag=eq.do_not_call&limit=1`,
+      );
+      if (dnc.length) {
+        if (!dryRun) {
+          await db.send(`parent_calling_followups?id=eq.${f.id}&status=eq.pending`, "PATCH", {
+            status: "cancelled",
+            error: "do_not_call",
+            updated_at: new Date().toISOString(),
+          });
+        }
+        followups.push({ id: f.id, phone: f.phone, status: "cancelled_dnc" });
+        continue;
+      }
+      if (!followupsEnabled || dryRun) {
+        followups.push({
+          id: f.id,
+          phone: f.phone,
+          reason: f.reason,
+          attempt_no: f.attempt_no,
+          due: istString(new Date(f.due_at)),
+          status: followupsEnabled ? "would_followup" : "waiting_followups_disabled",
+        });
+        continue;
+      }
+      if (calls >= maxCalls) break;
+
+      // Claim it; another run may have taken it already.
+      const claimed = await db.send(
+        `parent_calling_followups?id=eq.${f.id}&status=eq.pending`,
+        "PATCH",
+        { status: "calling", updated_at: new Date().toISOString() },
+        "return=representation",
+      );
+      if (!claimed?.length) continue;
+
+      calls++;
+      const mem = (await db.get(
+        `parent_calling_memory?select=summary,call_count,full_name,last_variables&phone=eq.${encodeURIComponent(f.phone)}`,
+      ))[0] ?? {};
+      const parentName = firstName(f.full_name ?? mem.full_name ?? "");
+      const opening = followupGreeting(f.reason ?? "", parentName, mem.summary ?? "", (Date.now() - Date.parse(f.due_at)) / 60_000);
+      const now = new Date();
+      try {
+        const attemptId = await placeCall(f.phone, {
+          parent_name: parentName,
+          child_name: String(mem.last_variables?.child_name ?? ""),
+          lead_source: "",
+          previous_call_summary: mem.summary ?? "",
+          call_count: String(mem.call_count ?? 0),
+          followup_reason: f.reason ?? "",
+          is_followup: "yes",
+          ...(openingLineVar ? { opening_line: opening ?? COLD_GREETING } : {}),
+        }, {
+          source: "followup_dialer",
+          followup_id: f.id,
+          sheet_lead_id: f.sheet_lead_id ?? null,
+          parent_name: parentName,
+        }, opening);
+        await db.send(`parent_calling_followups?id=eq.${f.id}`, "PATCH", {
+          status: "called",
+          attempt_id: attemptId,
+          called_at: now.toISOString(),
+          updated_at: now.toISOString(),
+        });
+        followups.push({ id: f.id, phone: f.phone, reason: f.reason, status: "called", attemptId });
+        calledThisRun.add(f.phone);
+      } catch (err) {
+        const message = err instanceof Error ? err.message : String(err);
+        console.error("Follow-up call failed", f.id, message);
+        await db.send(`parent_calling_followups?id=eq.${f.id}`, "PATCH", {
+          status: "failed",
+          error: message.slice(0, 1000),
+          called_at: now.toISOString(),
+          updated_at: now.toISOString(),
+        });
+        followups.push({ id: f.id, phone: f.phone, status: "failed", error: message });
+      }
+    }
+  } catch (err) {
+    // Never let follow-ups stop the sheet write for the new leads above.
+    followupError = err instanceof Error ? err.message : String(err);
+    console.error("Follow-ups skipped", followupError);
+  }
+
   await sheet.flush();
   if (syncedIds.length) {
     await db.send(`parent_calling_sheet_leads?id=in.(${syncedIds.join(",")})`, "PATCH", { result_synced: true });
   }
 
-  return json({ ok: true, at: istString(), dryRun, calls, resultsSynced: syncedIds.length, rows: summary });
+  return json({
+    ok: true,
+    at: istString(),
+    dryRun,
+    followupsEnabled,
+    calls,
+    resultsSynced: syncedIds.length,
+    rows: summary,
+    ...(onlyPhone ? { only_phone: onlyPhone, headers: { id: idCol, phone_number: phoneCol, call_status: ourCol[STATUS_COL] }, only_phone_rows: onlyPhoneDebug } : {}),
+    followups,
+    followupError,
+  });
+}
+
+serve(async (req) => {
+  try {
+    return await handle(req);
+  } catch (err) {
+    // Show the reason (e.g. a Google Sheets error) instead of a bare 500.
+    const message = err instanceof Error ? err.message : String(err);
+    console.error("Dialer run failed", message);
+    return json({ error: message.slice(0, 1500) }, 500);
+  }
 });

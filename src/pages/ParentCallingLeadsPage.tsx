@@ -40,6 +40,7 @@ import {
   useParentCallingCalls,
   useUpdateParentCallingFollowUp,
   useUpdateParentCallingLeadStatus,
+  useUpdateParentCallingPaymentStatus,
 } from "@/hooks/useParentCallingLeads";
 import {
   getParentCallingCallDetail,
@@ -47,6 +48,7 @@ import {
   type ParentCallingFollowUp,
   type ParentCallingLeadStatus,
   type ParentCallingOutcome,
+  type ParentCallingPaymentStatus,
 } from "@/services/parentCallingLeadsService";
 import { format } from "date-fns";
 import { Loader2, Trash2 } from "lucide-react";
@@ -113,6 +115,32 @@ const LEAD_STATUS_LABELS: Record<ParentCallingLeadStatus, string> = {
   do_not_call: "Do not call",
 };
 
+// No value (null) means "not done": every lead starts there, and the payment reminder
+// bot calls leads that are not done. "pending" is set by the bot when a parent says
+// they paid; it is shown only on those leads, until someone marks it done or not done.
+const PAYMENT_OPTIONS: { value: ParentCallingPaymentStatus; label: string }[] = [
+  { value: "not_paid", label: "Payment not done" },
+  { value: "paid", label: "Payment done" },
+  { value: "pending", label: "Says paid — verify" },
+];
+
+const PAYMENT_LABELS: Record<string, string> = Object.fromEntries(
+  PAYMENT_OPTIONS.map((option) => [option.value, option.label]),
+);
+
+const paymentValue = (status: ParentCallingPaymentStatus | null): ParentCallingPaymentStatus =>
+  status ?? "not_paid";
+
+const PAYMENT_FILTERS: { value: string; label: string }[] = [
+  { value: "all", label: "All payments" },
+  { value: "link_not_paid", label: "Link sent, not done" },
+  { value: "pending", label: "Says paid — verify" },
+  { value: "paid", label: "Payment done" },
+];
+
+const linkSent = (call: ParentCallingCall) =>
+  call.follow_up_status === "link_sent" || call.follow_up_status === "reminded";
+
 const OUTCOME_FILTERS: ParentCallingOutcome[] = [
   "hot_link_sent",
   "warm",
@@ -156,9 +184,11 @@ export default function ParentCallingLeadsPage() {
   const { data: calls = [], isLoading, error, refetch } = useParentCallingCalls();
   const updateFollowUp = useUpdateParentCallingFollowUp();
   const updateLeadStatus = useUpdateParentCallingLeadStatus();
+  const updatePayment = useUpdateParentCallingPaymentStatus();
   const deleteCall = useDeleteParentCallingCall();
   const [tagFilter, setTagFilter] = useState<string>("all");
   const [statusFilter, setStatusFilter] = useState<string>("all");
+  const [paymentFilter, setPaymentFilter] = useState<string>("all");
   const [selected, setSelected] = useState<ParentCallingCall | null>(null);
   const [detailLoading, setDetailLoading] = useState(false);
 
@@ -166,9 +196,14 @@ export default function ParentCallingLeadsPage() {
     return calls.filter((call) => {
       const tagOk = tagFilter === "all" || call.outcome_tag === tagFilter;
       const statusOk = statusFilter === "all" || call.lead_status === statusFilter;
-      return tagOk && statusOk;
+      const paymentOk =
+        paymentFilter === "all" ||
+        (paymentFilter === "link_not_paid"
+          ? linkSent(call) && (call.payment_status === null || call.payment_status === "not_paid")
+          : call.payment_status === paymentFilter);
+      return tagOk && statusOk && paymentOk;
     });
-  }, [calls, tagFilter, statusFilter]);
+  }, [calls, tagFilter, statusFilter, paymentFilter]);
 
   const stats = useMemo(() => {
     return {
@@ -210,6 +245,23 @@ export default function ParentCallingLeadsPage() {
       toast.success("Lead status updated");
     } catch {
       toast.error("Failed to update lead status");
+    }
+  };
+
+  const handlePayment = async (leadId: string | null, value: string) => {
+    if (!leadId) {
+      toast.error("No lead row for this number yet");
+      return;
+    }
+    try {
+      await updatePayment.mutateAsync({
+        id: leadId,
+        paymentStatus: value as ParentCallingPaymentStatus,
+      });
+      await refetch();
+      toast.success("Payment updated");
+    } catch {
+      toast.error("Failed to update payment");
     }
   };
 
@@ -262,6 +314,8 @@ export default function ParentCallingLeadsPage() {
               "Outcome",
               "Lead status",
               "Follow-up",
+              "Payment",
+              "Payment reminders",
               "Callback",
               "Connected",
               "Duration sec",
@@ -288,6 +342,8 @@ export default function ParentCallingLeadsPage() {
               call.outcome_tag ?? "",
               call.lead_status,
               call.follow_up_status,
+              PAYMENT_LABELS[paymentValue(call.payment_status)],
+              String(call.payment_reminder_count ?? 0),
               call.callback_time ?? "",
               call.connectivity_status ?? "",
               call.duration_sec != null ? String(call.duration_sec) : "",
@@ -346,6 +402,18 @@ export default function ParentCallingLeadsPage() {
           <CardHeader className="flex flex-row items-center justify-between space-y-0">
             <CardTitle>Calls</CardTitle>
             <div className="flex gap-2">
+              <Select value={paymentFilter} onValueChange={setPaymentFilter}>
+                <SelectTrigger className="w-[190px]">
+                  <SelectValue placeholder="Payment" />
+                </SelectTrigger>
+                <SelectContent>
+                  {PAYMENT_FILTERS.map((option) => (
+                    <SelectItem key={option.value} value={option.value}>
+                      {option.label}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
               <Select value={statusFilter} onValueChange={setStatusFilter}>
                 <SelectTrigger className="w-[180px]">
                   <SelectValue placeholder="Lead status" />
@@ -399,6 +467,7 @@ export default function ParentCallingLeadsPage() {
                     <TableHead>Tag</TableHead>
                     <TableHead>Lead status</TableHead>
                     <TableHead>Follow-up</TableHead>
+                    <TableHead>Payment</TableHead>
                     <TableHead>Summary</TableHead>
                     <TableHead className="text-right">Actions</TableHead>
                   </TableRow>
@@ -485,6 +554,32 @@ export default function ParentCallingLeadsPage() {
                           </SelectContent>
                         </Select>
                       </TableCell>
+                      <TableCell>
+                        <Select
+                          value={paymentValue(call.payment_status)}
+                          onValueChange={(value) => handlePayment(call.lead_id, value)}
+                          disabled={!call.lead_id || updatePayment.isPending}
+                        >
+                          <SelectTrigger className="w-[160px] h-8">
+                            <SelectValue />
+                          </SelectTrigger>
+                          <SelectContent>
+                            {PAYMENT_OPTIONS.filter(
+                              (option) => option.value !== "pending" || call.payment_status === "pending",
+                            ).map((option) => (
+                              <SelectItem key={option.value} value={option.value}>
+                                {option.label}
+                              </SelectItem>
+                            ))}
+                          </SelectContent>
+                        </Select>
+                        {call.payment_reminder_count > 0 ? (
+                          <div className="text-xs text-muted-foreground mt-1">
+                            {call.payment_reminder_count} reminder call
+                            {call.payment_reminder_count === 1 ? "" : "s"}
+                          </div>
+                        ) : null}
+                      </TableCell>
                       <TableCell className="max-w-xs">
                         <p className="text-sm line-clamp-3">{call.call_summary || "—"}</p>
                       </TableCell>
@@ -559,6 +654,26 @@ export default function ParentCallingLeadsPage() {
               <Detail label="Outcome" value={text(selected.outcome_tag)} />
               <Detail label="Lead status" value={LEAD_STATUS_LABELS[selected.lead_status] ?? text(selected.lead_status)} />
               <Detail label="Follow-up" value={text(selected.follow_up_status)} />
+              <Detail label="Link sent" value={formatWhen(selected.link_sent_at)} />
+              <Detail
+                label="Payment"
+                value={`${PAYMENT_LABELS[paymentValue(selected.payment_status)]}${
+                  selected.payment_marked_at
+                    ? ` · ${formatWhen(selected.payment_marked_at)}${selected.payment_marked_by ? ` by ${selected.payment_marked_by}` : ""}`
+                    : ""
+                }`}
+              />
+              <Detail
+                label="Payment reminders"
+                value={`${selected.payment_reminder_count ?? 0}${
+                  selected.last_payment_reminder_at ? ` · last ${formatWhen(selected.last_payment_reminder_at)}` : ""
+                }${
+                  selected.payment_reminder_snooze_until &&
+                  new Date(selected.payment_reminder_snooze_until) > new Date()
+                    ? ` · paused until ${formatWhen(selected.payment_reminder_snooze_until)}`
+                    : ""
+                }`}
+              />
               <Detail label="Callback" value={text(selected.callback_time)} />
               <Detail label="Needs human" value={text(selected.needs_human)} />
               <Detail label="Objections" value={text(selected.objection_codes)} />
