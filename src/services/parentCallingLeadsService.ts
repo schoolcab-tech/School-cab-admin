@@ -26,6 +26,10 @@ export type ParentCallingLeadStatus =
   | "flagged"
   | "do_not_call";
 
+// Team-set payment flag. null = not marked yet. "pending" = the parent said on a
+// payment-reminder call that they paid; the team still has to verify.
+export type ParentCallingPaymentStatus = "paid" | "not_paid" | "pending";
+
 export interface ParentCallingCall {
   id: string;
   attempt_id: string | null;
@@ -74,7 +78,27 @@ export interface ParentCallingCall {
   lead_id: string | null;
   follow_up_status: ParentCallingFollowUp;
   lead_status: ParentCallingLeadStatus;
+  link_sent_at: string | null;
+  payment_status: ParentCallingPaymentStatus | null;
+  payment_marked_at: string | null;
+  payment_marked_by: string | null;
+  payment_reminder_count: number;
+  last_payment_reminder_at: string | null;
+  payment_reminder_snooze_until: string | null;
 }
+
+type LeadInfo = {
+  id: string;
+  follow_up_status: ParentCallingFollowUp;
+  lead_status: ParentCallingLeadStatus;
+  link_sent_at: string | null;
+  payment_status: ParentCallingPaymentStatus | null;
+  payment_marked_at: string | null;
+  payment_marked_by: string | null;
+  payment_reminder_count: number;
+  last_payment_reminder_at: string | null;
+  payment_reminder_snooze_until: string | null;
+};
 
 const PAGE_SIZE = 1000;
 
@@ -152,32 +176,35 @@ export async function getParentCallingCalls(): Promise<ParentCallingCall[]> {
     fetchAllPages((from, to) =>
       (supabase as any)
         .from("parent_calling_leads")
-        .select("id, phone, follow_up_status, lead_status")
+        .select(
+          "id, phone, follow_up_status, lead_status, link_sent_at, payment_status, payment_marked_at, payment_marked_by, payment_reminder_count, last_payment_reminder_at, payment_reminder_snooze_until",
+        )
         .is("deleted_at", null)
         .order("id", { ascending: true })
         .range(from, to)
     ),
   ]);
 
-  const leadByPhone = new Map<
-    string,
-    {
-      id: string;
-      follow_up_status: ParentCallingFollowUp;
-      lead_status: ParentCallingLeadStatus;
+  const leadByPhone = new Map<string, LeadInfo>();
+  for (const lead of leadRows as Array<
+    Omit<LeadInfo, "lead_status" | "payment_reminder_count"> & {
+      phone: string | null;
+      lead_status: ParentCallingLeadStatus | null;
+      payment_reminder_count: number | null;
     }
-  >();
-  for (const lead of leadRows as Array<{
-    id: string;
-    phone: string | null;
-    follow_up_status: ParentCallingFollowUp;
-    lead_status: ParentCallingLeadStatus | null;
-  }>) {
+  >) {
     if (lead.phone) {
       leadByPhone.set(lead.phone, {
         id: lead.id,
         follow_up_status: lead.follow_up_status,
         lead_status: lead.lead_status ?? "new",
+        link_sent_at: lead.link_sent_at ?? null,
+        payment_status: lead.payment_status ?? null,
+        payment_marked_at: lead.payment_marked_at ?? null,
+        payment_marked_by: lead.payment_marked_by ?? null,
+        payment_reminder_count: lead.payment_reminder_count ?? 0,
+        last_payment_reminder_at: lead.last_payment_reminder_at ?? null,
+        payment_reminder_snooze_until: lead.payment_reminder_snooze_until ?? null,
       });
     }
   }
@@ -189,6 +216,13 @@ export async function getParentCallingCalls(): Promise<ParentCallingCall[]> {
       lead_id: lead?.id ?? null,
       follow_up_status: lead?.follow_up_status ?? "open",
       lead_status: lead?.lead_status ?? "new",
+      link_sent_at: lead?.link_sent_at ?? null,
+      payment_status: lead?.payment_status ?? null,
+      payment_marked_at: lead?.payment_marked_at ?? null,
+      payment_marked_by: lead?.payment_marked_by ?? null,
+      payment_reminder_count: lead?.payment_reminder_count ?? 0,
+      last_payment_reminder_at: lead?.last_payment_reminder_at ?? null,
+      payment_reminder_snooze_until: lead?.payment_reminder_snooze_until ?? null,
     };
   });
 }
@@ -232,6 +266,38 @@ export async function updateParentCallingLeadStatus(
     .eq("id", id);
 
   if (error) throw error;
+}
+
+// Paid / not paid / pending, with who set it and when. Marking paid also sets the
+// follow-up to "Paid" (converted) so the two columns agree.
+export async function updateParentCallingPaymentStatus(
+  id: string,
+  paymentStatus: ParentCallingPaymentStatus | null,
+): Promise<void> {
+  const { data: auth } = await supabase.auth.getUser();
+  const update: Record<string, unknown> = {
+    payment_status: paymentStatus,
+    payment_marked_at: paymentStatus ? new Date().toISOString() : null,
+    payment_marked_by: paymentStatus ? auth?.user?.email ?? auth?.user?.id ?? null : null,
+  };
+  if (paymentStatus === "paid") update.follow_up_status = "converted";
+  const { error } = await (supabase as any)
+    .from("parent_calling_leads")
+    .update(update)
+    .eq("id", id);
+
+  if (error) throw error;
+
+  // Marked back to not done after "paid": put the lead back in the payment reminder
+  // queue (the bot only calls leads whose follow-up status is link_sent or reminded).
+  if (paymentStatus === "not_paid") {
+    const { error: reopenError } = await (supabase as any)
+      .from("parent_calling_leads")
+      .update({ follow_up_status: "link_sent" })
+      .eq("id", id)
+      .eq("follow_up_status", "converted");
+    if (reopenError) throw reopenError;
+  }
 }
 
 export async function softDeleteParentCallingCall(id: string): Promise<void> {
