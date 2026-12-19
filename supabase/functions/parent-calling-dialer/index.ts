@@ -323,7 +323,10 @@ function paymentReminderOpening(parentName: string, _sentAt: Date | null): strin
   return parentName ? `Hello ${parentName} ji?` : "Hello?";
 }
 
-async function paymentReminders(force: boolean, onlyPhone: string | null): Promise<Response> {
+// retryBusy ({"retry_busy": true}): only parents whose reminder call today was busy, up to
+// PAYMENT_REMINDER_BUSY_TRIES calls in a day (default 3), at least 4 hours apart. A day's
+// retries use up one reminder, not several.
+async function paymentReminders(force: boolean, onlyPhone: string | null, retryBusy = false): Promise<Response> {
   const enabled = env("PAYMENT_REMINDER_ENABLED").toLowerCase() === "true";
   if (!enabled && !(force && onlyPhone)) {
     return json({ ok: true, mode: "payment_reminder", skipped: "PAYMENT_REMINDER_ENABLED is not true", at: istString() });
@@ -340,6 +343,7 @@ async function paymentReminders(force: boolean, onlyPhone: string | null): Promi
   const dryRun = env("DIALER_DRY_RUN").toLowerCase() === "true";
   const maxTotal = Number(env("PAYMENT_REMINDER_MAX") || "7") || 7;
   const maxPerRun = Number(env("PAYMENT_REMINDER_MAX_PER_RUN") || "30") || 30;
+  const busyTries = Number(env("PAYMENT_REMINDER_BUSY_TRIES") || "3") || 3;
   const followupsEnabled = env("FOLLOWUPS_ENABLED").toLowerCase() === "true";
   const openingLineVar = env("OPENING_LINE_VAR").toLowerCase() === "true";
   const now = new Date();
@@ -353,9 +357,11 @@ async function paymentReminders(force: boolean, onlyPhone: string | null): Promi
       "&deleted_at=is.null&follow_up_status=in.(link_sent,reminded)" +
       "&or=(payment_status.is.null,payment_status.eq.not_paid)" +
       (force && onlyPhone ? "" : `&link_sent_at=lte.${encodeURIComponent(linkBefore)}`) +
-      `&payment_reminder_count=lt.${maxTotal}` +
+      `&payment_reminder_count=${retryBusy ? "lte" : "lt"}.${maxTotal}` +
+      (retryBusy ? `&last_payment_reminder_at=gte.${encodeURIComponent(`${today}T00:00:00+05:30`)}` : "") +
       (onlyPhone ? `&phone=eq.${encodeURIComponent(onlyPhone)}` : "") +
-      "&order=link_sent_at.asc&limit=500",
+      // Longest-waiting first, so nobody is starved when a run hits its limit.
+      "&order=last_payment_reminder_at.asc.nullsfirst,link_sent_at.asc&limit=500",
   );
 
   // Hot = the lead is tagged hot now, or any call with this parent was tagged hot.
@@ -382,7 +388,16 @@ async function paymentReminders(force: boolean, onlyPhone: string | null): Promi
       skip("skipped_dnc_or_not_interested");
       continue;
     }
-    if (!force && l.last_payment_reminder_at && istDate(new Date(l.last_payment_reminder_at)) === today) {
+    if (retryBusy) {
+      const todays = await db.get(
+        `parent_calling_calls?select=connectivity_status&phone=eq.${encodeURIComponent(phone)}` +
+          `&created_at=gte.${encodeURIComponent(`${today}T00:00:00+05:30`)}` +
+          "&raw_payload->webhook_config->metadata->>source=eq.payment_reminder_dialer&order=created_at.desc",
+      );
+      if (todays[0]?.connectivity_status !== "busy") { skip("skipped_not_busy"); continue; }
+      if (todays.length >= busyTries) { skip("skipped_busy_tries_used"); continue; }
+    }
+    if (!force && !retryBusy && l.last_payment_reminder_at && istDate(new Date(l.last_payment_reminder_at)) === today) {
       skip("skipped_already_today");
       continue;
     }
@@ -422,11 +437,13 @@ async function paymentReminders(force: boolean, onlyPhone: string | null): Promi
     // Claim: only if nobody else stamped it today (another run).
     const claimFilter = force
       ? ""
+      : retryBusy
+      ? `&last_payment_reminder_at=eq.${encodeURIComponent(l.last_payment_reminder_at)}`
       : `&or=(last_payment_reminder_at.is.null,last_payment_reminder_at.lt.${encodeURIComponent(`${today}T00:00:00+05:30`)})`;
     const claimed = await db.send(
       `parent_calling_leads?id=eq.${l.id}${claimFilter}`,
       "PATCH",
-      { last_payment_reminder_at: now.toISOString(), payment_reminder_count: (l.payment_reminder_count ?? 0) + 1 },
+      { last_payment_reminder_at: now.toISOString(), payment_reminder_count: (l.payment_reminder_count ?? 0) + (retryBusy ? 0 : 1) },
       "return=representation",
     );
     if (!claimed?.length) { skip("skipped_claimed_by_other_run"); continue; }
@@ -499,7 +516,7 @@ async function handle(req: Request): Promise<Response> {
   const force = reqBody?.force === true;
   const onlyPhone = typeof reqBody?.only_phone === "string" ? normalizePhone(reqBody.only_phone) : null;
   if (reqBody?.only_phone && !onlyPhone) return json({ error: "only_phone is not a valid Indian mobile number" }, 400);
-  if (reqBody?.mode === "payment_reminder") return await paymentReminders(force, onlyPhone);
+  if (reqBody?.mode === "payment_reminder") return await paymentReminders(force, onlyPhone, reqBody?.retry_busy === true);
   if (!force && !inCallingWindow()) {
     return json({ ok: true, skipped: "outside 08:00–22:00 IST", at: istString() });
   }

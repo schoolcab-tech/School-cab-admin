@@ -424,6 +424,40 @@ function parseCallbackTime(raw: string, now = new Date()): Date | null {
   return when;
 }
 
+// When to call again after a payment-reminder call: the date the parent named ("after the
+// 25th", "20 tarikh", "in 3 days", "next week"), else the time parseCallbackTime reads,
+// else the next day. Dates start at 10:00 IST.
+function reminderCallbackDate(raw: string | null, now = new Date()): Date {
+  const s = (raw ?? "").toLowerCase();
+  const months = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"];
+  const mon = "(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*";
+  const a = s.match(new RegExp(`\\b(\\d{1,2})(?:st|nd|rd|th)?\\s*(?:of\\s+)?${mon}\\b`));
+  const b = s.match(new RegExp(`\\b${mon}\\s+(\\d{1,2})(?:st|nd|rd|th)?\\b`));
+  const c = s.match(/\b(\d{1,2})(?:st|nd|rd|th|\s*(?:tarikh|tareekh))\b/);
+  const d = s.match(/\b(1[3-9]|2\d|3[01])\s+ke\s+baad\b|\bafter\s+(1[3-9]|2\d|3[01])$/); // "25 ke baad"
+  const dom = Number(a?.[1] ?? b?.[2] ?? c?.[1] ?? d?.[1] ?? d?.[2] ?? 0);
+  if (dom >= 1 && dom <= 31) {
+    const named = a?.[2] ?? b?.[1];
+    const t = istDay(now);
+    const after = /\bafter\b|\bbaad\b/.test(s) ? 1 : 0;
+    let m = named ? months.indexOf(named) : t.m;
+    let y = t.y;
+    if (!named && dom < t.d) m += 1;
+    if (named && (m < t.m || (m === t.m && dom < t.d))) y += 1;
+    return new Date(Date.UTC(y, m, dom + after, 10) - IST_MIN * 60_000);
+  }
+  const nums: Record<string, number> = { a: 1, an: 1, one: 1, ek: 1, two: 2, do: 2, three: 3, teen: 3, four: 4, char: 4, five: 5, paanch: 5 };
+  const span = s.match(/\b(\d{1,2}|an?|one|ek|two|do|three|teen|four|char|five|paanch)\s*(days?|din|weeks?|week's|hafte|hafta|months?|mahine|mahina)\b/);
+  const unit = span?.[2] ?? (/next week|agle haf/.test(s) ? "week" : /next month|agle mahine/.test(s) ? "month" : null);
+  if (unit) {
+    const n = span ? nums[span[1]] ?? Number(span[1]) : 1;
+    const days = n * (/^(week|haf)/.test(unit) ? 7 : /^(month|mahin)/.test(unit) ? 30 : 1);
+    return atIst(istDay(now, Math.max(1, days)), 10);
+  }
+  const parsed = s ? parseCallbackTime(s, now) : null;
+  return parsed ? clampToWindow(parsed, now) : atIst(istDay(now, 1), 10);
+}
+
 function transcriptText(t: SarvamCampaignWebhook["interaction_transcript"], lastTurns = 40): string {
   if (!Array.isArray(t)) return "";
   return t
@@ -960,13 +994,17 @@ serve(async (req) => {
     };
 
     // A payment-reminder call only adds what it learned: it never clears facts from
-    // earlier calls, and keeps the hot tag unless the parent opts out.
+    // earlier calls, and keeps the hot tag unless the parent asks not to be called.
+    // ("invalid" on a reminder call is almost always a parent who hung up after the
+    // first line; the number is known to be good, so the lead stays in the queue.)
     const writeRow: Record<string, unknown> = paymentReminder
       ? Object.fromEntries(Object.entries(leadRow).filter(([k, v]) =>
         v !== null && v !== undefined && k !== "needs_human" &&
-        (k !== "outcome_tag" || v === "do_not_call" || v === "invalid")
+        (k !== "outcome_tag" || v === "do_not_call")
       ))
-      : leadRow;
+      // A call with no outcome (busy, no answer) says nothing new about the lead, so it
+      // must not clear an earlier tag such as hot_link_sent or do_not_call.
+      : Object.fromEntries(Object.entries(leadRow).filter(([k, v]) => k !== "outcome_tag" || v !== null && v !== undefined));
     const { data, error } = await supabase
       .from("parent_calling_leads")
       .upsert(writeRow, { onConflict: "phone" })
@@ -1044,18 +1082,29 @@ serve(async (req) => {
       payment.says_paid = true;
       payment.flagged = flagged.error ? flagged.error.message : (flagged.data?.length ?? 0) > 0;
     }
-    // Asked to be called later: pause the daily reminder until the time they named
-    // (10:00–20:30 IST), or for 3 days when no time can be read.
+    // Will pay later / call later: next reminder on the day they named, else the next day.
     const laterText = str(vars.callback_time);
     if (!saysPaid && !optedOut && (laterText || outcome.tag === "callback")) {
       const now = new Date();
-      const parsed = laterText ? parseCallbackTime(laterText, now) : null;
-      const until = parsed ? clampToWindow(parsed, now) : new Date(now.getTime() + 3 * 86_400_000);
+      const until = reminderCallbackDate(laterText, now);
       const snoozed = await supabase
         .from("parent_calling_leads")
         .update({ payment_reminder_snooze_until: until.toISOString() })
         .eq("phone", phone);
       payment.snoozed_until = snoozed.error ? `error: ${snoozed.error.message}` : istLabel(until);
+    }
+    // Said no (and really spoke, beyond a first "hello"): no more payment reminders. A call
+    // with no conversation never lands here, so that parent is called again the next day.
+    const parentTurns = Array.isArray(payload.interaction_transcript)
+      ? payload.interaction_transcript.filter((m) => m.role === "user" && String(m.en_text ?? "").trim()).length
+      : 0;
+    if (outcome.tag === "cold" && !saysPaid && !laterText && parentTurns >= 2) {
+      const dropped = await supabase
+        .from("parent_calling_leads")
+        .update({ lead_status: "not_interested" })
+        .eq("phone", phone)
+        .neq("lead_status", "do_not_call");
+      payment.dropped_not_interested = dropped.error ? `error: ${dropped.error.message}` : true;
     }
     const wantsLink = yesNoToBool(vars.resend_link) === true ||
       (!saysPaid && outcome.tag === "hot_link_sent" && yesNoToBool(vars.link_agreed) === true);

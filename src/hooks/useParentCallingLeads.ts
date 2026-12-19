@@ -3,11 +3,13 @@ import {
   softDeleteParentCallingCall,
   updateParentCallingFollowUp,
   updateParentCallingLeadStatus,
+  updateParentCallingLeadTag,
   updateParentCallingPaymentStatus,
   type ParentCallingCall,
   type ParentCallingPaymentStatus,
   type ParentCallingFollowUp,
   type ParentCallingLeadStatus,
+  type ParentCallingOutcome,
 } from "@/services/parentCallingLeadsService";
 import { useSimpleQuery } from "./useSimpleQuery";
 import { useSimpleMutation } from "./useSimpleMutation";
@@ -37,6 +39,12 @@ export const useUpdateParentCallingLeadStatus = () => {
   >({
     mutationFn: ({ id, leadStatus }) =>
       updateParentCallingLeadStatus(id, leadStatus) as Promise<void>,
+  });
+};
+
+export const useUpdateParentCallingLeadTag = () => {
+  return useSimpleMutation<void, { id: string; leadTag: ParentCallingOutcome }>({
+    mutationFn: ({ id, leadTag }) => updateParentCallingLeadTag(id, leadTag) as Promise<void>,
   });
 };
 
