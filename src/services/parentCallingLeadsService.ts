@@ -76,6 +76,9 @@ export interface ParentCallingCall {
   raw_payload: Record<string, unknown> | null;
   created_at: string;
   lead_id: string | null;
+  // The lead's own tag (hot / warm / …), editable by the team. outcome_tag above is what
+  // this one call was tagged.
+  lead_tag: ParentCallingOutcome | null;
   follow_up_status: ParentCallingFollowUp;
   lead_status: ParentCallingLeadStatus;
   link_sent_at: string | null;
@@ -89,6 +92,7 @@ export interface ParentCallingCall {
 
 type LeadInfo = {
   id: string;
+  outcome_tag: ParentCallingOutcome | null;
   follow_up_status: ParentCallingFollowUp;
   lead_status: ParentCallingLeadStatus;
   link_sent_at: string | null;
@@ -177,7 +181,7 @@ export async function getParentCallingCalls(): Promise<ParentCallingCall[]> {
       (supabase as any)
         .from("parent_calling_leads")
         .select(
-          "id, phone, follow_up_status, lead_status, link_sent_at, payment_status, payment_marked_at, payment_marked_by, payment_reminder_count, last_payment_reminder_at, payment_reminder_snooze_until",
+          "id, phone, outcome_tag, follow_up_status, lead_status, link_sent_at, payment_status, payment_marked_at, payment_marked_by, payment_reminder_count, last_payment_reminder_at, payment_reminder_snooze_until",
         )
         .is("deleted_at", null)
         .order("id", { ascending: true })
@@ -196,6 +200,7 @@ export async function getParentCallingCalls(): Promise<ParentCallingCall[]> {
     if (lead.phone) {
       leadByPhone.set(lead.phone, {
         id: lead.id,
+        outcome_tag: lead.outcome_tag ?? null,
         follow_up_status: lead.follow_up_status,
         lead_status: lead.lead_status ?? "new",
         link_sent_at: lead.link_sent_at ?? null,
@@ -214,6 +219,7 @@ export async function getParentCallingCalls(): Promise<ParentCallingCall[]> {
     return {
       ...call,
       lead_id: lead?.id ?? null,
+      lead_tag: lead?.outcome_tag ?? null,
       follow_up_status: lead?.follow_up_status ?? "open",
       lead_status: lead?.lead_status ?? "new",
       link_sent_at: lead?.link_sent_at ?? null,
@@ -254,6 +260,33 @@ export async function updateParentCallingFollowUp(
     .eq("id", id);
 
   if (error) throw error;
+
+  // Payment reminders start 20 hours after link_sent_at, so a link marked as sent by hand
+  // needs a time too.
+  if (followUpStatus === "link_sent") {
+    const { error: linkError } = await (supabase as any)
+      .from("parent_calling_leads")
+      .update({ link_sent_at: new Date().toISOString() })
+      .eq("id", id)
+      .is("link_sent_at", null);
+    if (linkError) throw linkError;
+  }
+}
+
+// Hot / warm / cold, set by the team. A parent who asked not to be called keeps that tag.
+export async function updateParentCallingLeadTag(
+  id: string,
+  leadTag: ParentCallingOutcome,
+): Promise<void> {
+  const { data, error } = await (supabase as any)
+    .from("parent_calling_leads")
+    .update({ outcome_tag: leadTag })
+    .eq("id", id)
+    .or("outcome_tag.is.null,outcome_tag.neq.do_not_call")
+    .select("id");
+
+  if (error) throw error;
+  if (!data?.length) throw new Error("Lead not updated");
 }
 
 export async function updateParentCallingLeadStatus(

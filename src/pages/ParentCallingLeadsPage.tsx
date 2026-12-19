@@ -40,6 +40,7 @@ import {
   useParentCallingCalls,
   useUpdateParentCallingFollowUp,
   useUpdateParentCallingLeadStatus,
+  useUpdateParentCallingLeadTag,
   useUpdateParentCallingPaymentStatus,
 } from "@/hooks/useParentCallingLeads";
 import {
@@ -115,6 +116,14 @@ const LEAD_STATUS_LABELS: Record<ParentCallingLeadStatus, string> = {
   do_not_call: "Do not call",
 };
 
+// Tags the team can set on a lead. Any other tag (callback, invalid…) comes from the bot and
+// is shown only on the leads that have it.
+const LEAD_TAG_OPTIONS: { value: ParentCallingOutcome; label: string }[] = [
+  { value: "hot_link_sent", label: "Hot" },
+  { value: "warm", label: "Warm" },
+  { value: "cold", label: "Cold" },
+];
+
 // No value (null) means "not done": every lead starts there, and the payment reminder
 // bot calls leads that are not done. "pending" is set by the bot when a parent says
 // they paid; it is shown only on those leads, until someone marks it done or not done.
@@ -184,9 +193,11 @@ export default function ParentCallingLeadsPage() {
   const { data: calls = [], isLoading, error, refetch } = useParentCallingCalls();
   const updateFollowUp = useUpdateParentCallingFollowUp();
   const updateLeadStatus = useUpdateParentCallingLeadStatus();
+  const updateLeadTag = useUpdateParentCallingLeadTag();
   const updatePayment = useUpdateParentCallingPaymentStatus();
   const deleteCall = useDeleteParentCallingCall();
   const [tagFilter, setTagFilter] = useState<string>("all");
+  const [leadTagFilter, setLeadTagFilter] = useState<string>("all");
   const [statusFilter, setStatusFilter] = useState<string>("all");
   const [paymentFilter, setPaymentFilter] = useState<string>("all");
   const [selected, setSelected] = useState<ParentCallingCall | null>(null);
@@ -195,15 +206,16 @@ export default function ParentCallingLeadsPage() {
   const filtered = useMemo(() => {
     return calls.filter((call) => {
       const tagOk = tagFilter === "all" || call.outcome_tag === tagFilter;
+      const leadTagOk = leadTagFilter === "all" || call.lead_tag === leadTagFilter;
       const statusOk = statusFilter === "all" || call.lead_status === statusFilter;
       const paymentOk =
         paymentFilter === "all" ||
         (paymentFilter === "link_not_paid"
           ? linkSent(call) && (call.payment_status === null || call.payment_status === "not_paid")
           : call.payment_status === paymentFilter);
-      return tagOk && statusOk && paymentOk;
+      return tagOk && leadTagOk && statusOk && paymentOk;
     });
-  }, [calls, tagFilter, statusFilter, paymentFilter]);
+  }, [calls, tagFilter, leadTagFilter, statusFilter, paymentFilter]);
 
   const stats = useMemo(() => {
     return {
@@ -245,6 +257,25 @@ export default function ParentCallingLeadsPage() {
       toast.success("Lead status updated");
     } catch {
       toast.error("Failed to update lead status");
+    }
+  };
+
+  const handleLeadTag = async (call: ParentCallingCall, leadTag: ParentCallingOutcome) => {
+    if (!call.lead_id) {
+      toast.error("No lead row for this number yet");
+      return;
+    }
+    try {
+      await updateLeadTag.mutateAsync({ id: call.lead_id, leadTag });
+      await refetch();
+      const stopped = call.lead_status === "not_interested" || call.lead_status === "do_not_call";
+      toast.success(
+        leadTag === "hot_link_sent" && stopped
+          ? `Marked hot. Lead status is still "${LEAD_STATUS_LABELS[call.lead_status]}", so payment reminders stay off.`
+          : "Lead tag updated",
+      );
+    } catch {
+      toast.error("Failed to update lead tag");
     }
   };
 
@@ -311,7 +342,8 @@ export default function ParentCallingLeadsPage() {
               "School",
               "Pickup",
               "Fee quoted",
-              "Outcome",
+              "Call tag",
+              "Lead tag",
               "Lead status",
               "Follow-up",
               "Payment",
@@ -340,6 +372,7 @@ export default function ParentCallingLeadsPage() {
               call.pickup_area ?? "",
               call.fee_quoted != null ? String(call.fee_quoted) : "",
               call.outcome_tag ?? "",
+              call.lead_tag ?? "",
               call.lead_status,
               call.follow_up_status,
               PAYMENT_LABELS[paymentValue(call.payment_status)],
@@ -402,6 +435,19 @@ export default function ParentCallingLeadsPage() {
           <CardHeader className="flex flex-row items-center justify-between space-y-0">
             <CardTitle>Calls</CardTitle>
             <div className="flex gap-2">
+              <Select value={leadTagFilter} onValueChange={setLeadTagFilter}>
+                <SelectTrigger className="w-[150px]">
+                  <SelectValue placeholder="Hot / Warm" />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="all">Hot / Warm: all</SelectItem>
+                  {LEAD_TAG_OPTIONS.map((option) => (
+                    <SelectItem key={option.value} value={option.value}>
+                      {option.label} leads
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
               <Select value={paymentFilter} onValueChange={setPaymentFilter}>
                 <SelectTrigger className="w-[190px]">
                   <SelectValue placeholder="Payment" />
@@ -464,7 +510,8 @@ export default function ParentCallingLeadsPage() {
                     <TableHead>Child</TableHead>
                     <TableHead>School</TableHead>
                     <TableHead>Fee</TableHead>
-                    <TableHead>Tag</TableHead>
+                    <TableHead>Call tag</TableHead>
+                    <TableHead>Hot / Warm</TableHead>
                     <TableHead>Lead status</TableHead>
                     <TableHead>Follow-up</TableHead>
                     <TableHead>Payment</TableHead>
@@ -513,6 +560,32 @@ export default function ParentCallingLeadsPage() {
                             {call.callback_time}
                           </div>
                         ) : null}
+                      </TableCell>
+                      <TableCell>
+                        <Select
+                          value={call.lead_tag ?? ""}
+                          onValueChange={(value) => handleLeadTag(call, value as ParentCallingOutcome)}
+                          disabled={
+                            !call.lead_id || call.lead_tag === "do_not_call" || updateLeadTag.isPending
+                          }
+                        >
+                          <SelectTrigger className="w-[130px] h-8">
+                            <SelectValue placeholder="Not set" />
+                          </SelectTrigger>
+                          <SelectContent>
+                            {LEAD_TAG_OPTIONS.map((option) => (
+                              <SelectItem key={option.value} value={option.value}>
+                                {option.label}
+                              </SelectItem>
+                            ))}
+                            {call.lead_tag &&
+                            !LEAD_TAG_OPTIONS.some((option) => option.value === call.lead_tag) ? (
+                              <SelectItem value={call.lead_tag} disabled>
+                                {TAG_LABELS[call.lead_tag] ?? call.lead_tag}
+                              </SelectItem>
+                            ) : null}
+                          </SelectContent>
+                        </Select>
                       </TableCell>
                       <TableCell>
                         <Select
@@ -651,7 +724,8 @@ export default function ParentCallingLeadsPage() {
               <Detail label="Fee quoted" value={money(selected.fee_quoted)} />
               <Detail label="Pre-book explained" value={text(selected.prebook_explained)} />
               <Detail label="Link agreed" value={text(selected.link_agreed)} />
-              <Detail label="Outcome" value={text(selected.outcome_tag)} />
+              <Detail label="Call tag" value={text(selected.outcome_tag)} />
+              <Detail label="Lead tag" value={selected.lead_tag ? TAG_LABELS[selected.lead_tag] ?? selected.lead_tag : "—"} />
               <Detail label="Lead status" value={LEAD_STATUS_LABELS[selected.lead_status] ?? text(selected.lead_status)} />
               <Detail label="Follow-up" value={text(selected.follow_up_status)} />
               <Detail label="Link sent" value={formatWhen(selected.link_sent_at)} />
