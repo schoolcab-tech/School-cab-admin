@@ -28,7 +28,11 @@ import {
   TrendingUp,
   Shield,
   Trash2,
+  ChevronRight,
+  Megaphone,
+  Wallet,
 } from "lucide-react";
+import { useEffect, useState } from "react";
 import { NavLink, useLocation } from "react-router-dom";
 
 import { Button } from "@/components/ui/button";
@@ -42,8 +46,16 @@ import {
   SidebarMenu,
   SidebarMenuButton,
   SidebarMenuItem,
+  SidebarMenuSub,
+  SidebarMenuSubButton,
+  SidebarMenuSubItem,
   useSidebar,
 } from "@/components/ui/sidebar";
+import {
+  Collapsible,
+  CollapsibleContent,
+  CollapsibleTrigger,
+} from "@/components/ui/collapsible";
 import { cn } from "@/lib/utils";
 import { useAuth } from "@/contexts/auth-context";
 import type { Database } from "@/integrations/supabase/types";
@@ -466,8 +478,86 @@ const navigationItems: NavItem[] = [
   },
 ];
 
+type NavGroup = {
+  title: string;
+  icon: any;
+  urls: string[];
+};
+
+// Grouped layout for admin / master admin. Links are matched by URL against
+// navigationItems, so role checks above still decide what is visible.
+const adminTopUrls = ["/dashboard", "/master-admin/live-tracking"];
+const adminBottomUrls = ["/settings"];
+const adminGroups: NavGroup[] = [
+  {
+    title: "Trips",
+    icon: Route,
+    urls: [
+      "/master-admin/auto-trips",
+      "/trip-schedules",
+      "/route-ordering",
+      "/routes",
+      "/master-admin/geofences",
+    ],
+  },
+  {
+    title: "Vehicles",
+    icon: Truck,
+    urls: ["/vehicles", "/master-admin/dashcam", "/charging-points"],
+  },
+  {
+    title: "Drivers",
+    icon: Car,
+    urls: [
+      "/drivers",
+      "/master-admin/driver-requests",
+      "/master-admin/driver-delete-requests",
+      "/driver-hiring",
+    ],
+  },
+  {
+    title: "Schools & Students",
+    icon: GraduationCap,
+    urls: ["/schools", "/students"],
+  },
+  {
+    title: "Fleet",
+    icon: Building2,
+    urls: ["/master-admin/fleet-owners", "/master-admin/fleet-mapping"],
+  },
+  {
+    title: "Payments",
+    icon: Wallet,
+    urls: ["/master-admin/earnings", "/coupons", "/benefits"],
+  },
+  {
+    title: "Growth",
+    icon: Megaphone,
+    urls: ["/website-leads", "/parent-calling", "/notifications"],
+  },
+  {
+    title: "Reports",
+    icon: BarChart3,
+    urls: [
+      "/analytics",
+      "/master-admin/performance",
+      "/master-admin/reports",
+      "/master-admin/audit-trail",
+    ],
+  },
+  {
+    title: "Users",
+    icon: Users,
+    urls: [
+      "/master-admin/platform-admins",
+      "/master-admin/school-admins",
+      "/master-admin/moderators",
+    ],
+  },
+];
+
 export function AppSidebar() {
-  const { state } = useSidebar();
+  const { state, setOpen, isMobile } = useSidebar();
   const location = useLocation();
   const { userRole, signOut } = useAuth();
   const currentPath = location.pathname;
@@ -486,6 +576,52 @@ export function AppSidebar() {
     if (path !== "/" && path !== "/dashboard" && currentPath.startsWith(path)) return true;
     return false;
   };
+
+  const useGroupedNav = userRole === "admin" || userRole === "master_admin";
+
+  const pickItems = (urls: string[]) =>
+    urls
+      .map((url) => visibleNavItems.find((item) => item.url === url))
+      .filter((item): item is NavItem => Boolean(item));
+
+  const topItems = pickItems(adminTopUrls);
+  const bottomItems = pickItems(adminBottomUrls);
+  const visibleGroups = adminGroups
+    .map((group) => ({ ...group, items: pickItems(group.urls) }))
+    .filter((group) => group.items.length > 0);
+
+  const activeGroupTitle =
+    visibleGroups.find((group) => group.items.some((item) => isActive(item.url)))
+      ?.title ?? null;
+
+  // Accordion: only one group open at a time; follows the current route.
+  const [openGroup, setOpenGroup] = useState<string | null>(activeGroupTitle);
+  useEffect(() => {
+    if (activeGroupTitle) setOpenGroup(activeGroupTitle);
+  }, [activeGroupTitle]);
+
+  const handleGroupOpenChange = (title: string, open: boolean) => {
+    if (collapsed && !isMobile) {
+      // Icon-only sidebar: expand it so the sub-links can be seen.
+      setOpen(true);
+      setOpenGroup(title);
+      return;
+    }
+    setOpenGroup(open ? title : null);
+  };
+
+  const renderLink = (item: NavItem) => (
+    <SidebarMenuItem key={item.url}>
+      <SidebarMenuButton asChild tooltip={item.title}>
+        <NavLink to={item.url} className={getNavClassName(item.url)}>
+          <item.icon className="h-4 w-4 min-w-4" />
+          {!collapsed && (
+            <span className="ml-3 text-sm font-medium">{item.title}</span>
+          )}
+        </NavLink>
+      </SidebarMenuButton>
+    </SidebarMenuItem>
+  );
 
   const getNavClassName = (path: string) =>
     cn(
@@ -537,6 +673,78 @@ export function AppSidebar() {
             Navigation
           </SidebarGroupLabel>
           <SidebarGroupContent>
+            {useGroupedNav ? (
+              <SidebarMenu className="px-2">
+                {topItems.map(renderLink)}
+                {visibleGroups.map((group) => {
+                  const groupActive = group.title === activeGroupTitle;
+                  const isOpen = !collapsed && openGroup === group.title;
+                  return (
+                    <Collapsible
+                      key={group.title}
+                      asChild
+                      open={isOpen}
+                      onOpenChange={(open) =>
+                        handleGroupOpenChange(group.title, open)
+                      }
+                    >
+                      <SidebarMenuItem>
+                        <CollapsibleTrigger asChild>
+                          <SidebarMenuButton
+                            tooltip={group.title}
+                            className={cn(
+                              "w-full justify-start transition-all duration-200 hover:bg-accent",
+                              groupActive
+                                ? "bg-accent text-foreground font-semibold"
+                                : "text-muted-foreground hover:text-foreground"
+                            )}
+                          >
+                            <group.icon className="h-4 w-4 min-w-4" />
+                            {!collapsed && (
+                              <>
+                                <span className="ml-3 text-sm font-medium">
+                                  {group.title}
+                                </span>
+                                <ChevronRight
+                                  className={cn(
+                                    "ml-auto h-4 w-4 transition-transform duration-200",
+                                    isOpen && "rotate-90"
+                                  )}
+                                />
+                              </>
+                            )}
+                          </SidebarMenuButton>
+                        </CollapsibleTrigger>
+                        <CollapsibleContent>
+                          <SidebarMenuSub>
+                            {group.items.map((item) => (
+                              <SidebarMenuSubItem key={item.url}>
+                                <SidebarMenuSubButton
+                                  asChild
+                                  isActive={isActive(item.url)}
+                                >
+                                  <NavLink
+                                    to={item.url}
+                                    className={cn(
+                                      isActive(item.url)
+                                        ? "bg-primary text-primary-foreground hover:bg-primary/90 hover:text-primary-foreground data-[active=true]:bg-primary data-[active=true]:text-primary-foreground"
+                                        : "text-muted-foreground hover:text-foreground"
+                                    )}
+                                  >
+                                    <span>{item.title}</span>
+                                  </NavLink>
+                                </SidebarMenuSubButton>
+                              </SidebarMenuSubItem>
+                            ))}
+                          </SidebarMenuSub>
+                        </CollapsibleContent>
+                      </SidebarMenuItem>
+                    </Collapsible>
+                  );
+                })}
+                {bottomItems.map(renderLink)}
+              </SidebarMenu>
+            ) : (
             <SidebarMenu className="px-2">
               {visibleNavItems.map((item) => (
                 <SidebarMenuItem key={item.title}>
@@ -556,6 +764,7 @@ export function AppSidebar() {
                 </SidebarMenuItem>
               ))}
             </SidebarMenu>
+            )}
           </SidebarGroupContent>
         </SidebarGroup>
 
