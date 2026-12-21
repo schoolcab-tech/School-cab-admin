@@ -129,7 +129,10 @@ export async function listDashcamCabs(): Promise<DashcamCab[]> {
   });
 }
 
-export async function getVehicleDashcamPlayerUrl(driverId: number, schoolId: number): Promise<string> {
+export async function getVehicleDashcamPlayerUrl(
+  driverId: number,
+  schoolId: number
+): Promise<{ url: string; audio: boolean }> {
   const {
     data: { session },
   } = await supabase.auth.getSession();
@@ -142,7 +145,7 @@ export async function getVehicleDashcamPlayerUrl(driverId: number, schoolId: num
   if (!response.ok || !body.url) {
     throw new Error(body.error || body.message || "Dashcam stream failed");
   }
-  return body.url as string;
+  return { url: body.url as string, audio: body.audio === true };
 }
 
 export async function getDashcamPlayerUrl(): Promise<string> {

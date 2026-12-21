@@ -25,11 +25,29 @@ import { Loader2, Radio, RefreshCw, Video, VideoOff } from "lucide-react";
 import { useAuth } from "@/contexts/auth-context";
 import { supabase } from "@/integrations/supabase/client";
 import { getAssignedTrackingSource } from "@/services/vehicleService";
+import { DashcamFrame } from "./DashcamFrame";
 
 const TOKEN_REFRESH_MS = 55 * 60 * 1000;
 
 async function resolveCabFeed(driverId: number, schoolId: number, role: ReturnType<typeof resolveLiveKitViewerRole>) {
   const db = supabase as any;
+  const trackingSource = await getAssignedTrackingSource(driverId);
+  if (trackingSource !== "phone") {
+    // The dashcam is always available in the admin panel. The server checks
+    // the caller's role and says whether this viewer may hear cabin audio.
+    const { data: sessionData } = await supabase.auth.getSession();
+    const response = await fetch(
+      `/api/traqcare/vehicle-player?driverId=${driverId}&schoolId=${schoolId}`,
+      { headers: { Authorization: `Bearer ${sessionData.session?.access_token || ""}` } }
+    );
+    const body = await response.json().catch(() => ({}));
+    if (response.ok && body.url) {
+      return { playerUrl: body.url as string, audio: body.audio === true, token: null as string | null };
+    }
+    if (trackingSource === "dashcam") {
+      throw new Error(body.error || "Dashcam stream failed");
+    }
+  }
   const { data: school } = await db
     .from("schools")
     .select("livestream_enabled")
@@ -38,23 +56,8 @@ async function resolveCabFeed(driverId: number, schoolId: number, role: ReturnTy
   if (school && school.livestream_enabled === false) {
     throw new Error("Camera streaming is off for this school.");
   }
-  const trackingSource = await getAssignedTrackingSource(driverId);
-  if (trackingSource !== "phone") {
-    const { data: sessionData } = await supabase.auth.getSession();
-    const response = await fetch(
-      `/api/traqcare/vehicle-player?driverId=${driverId}&schoolId=${schoolId}`,
-      { headers: { Authorization: `Bearer ${sessionData.session?.access_token || ""}` } }
-    );
-    const body = await response.json().catch(() => ({}));
-    if (response.ok && body.url) {
-      return { playerUrl: body.url as string, token: null as string | null };
-    }
-    if (trackingSource === "dashcam") {
-      throw new Error(body.error || "Dashcam stream failed");
-    }
-  }
   const result = await getAdminLiveKitToken(driverId, schoolId, role);
-  return { playerUrl: null as string | null, token: result.token };
+  return { playerUrl: null as string | null, audio: false, token: result.token };
 }
 
 function RemoteDriverVideo() {
@@ -154,6 +157,7 @@ export function LiveStreamTile({
   const role = resolveLiveKitViewerRole(userRole);
   const [token, setToken] = useState<string | null>(null);
   const [playerUrl, setPlayerUrl] = useState<string | null>(null);
+  const [audio, setAudio] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const refreshTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -175,9 +179,11 @@ export function LiveStreamTile({
     try {
       const result = await resolveCabFeed(driverId, schoolId, role);
       setPlayerUrl(result.playerUrl);
+      setAudio(result.audio);
       setToken(result.token);
       clearRefresh();
-      if (result.token) {
+      // Dashcam player sessions expire too, so refresh them like LiveKit tokens.
+      if (result.token || result.playerUrl) {
         refreshTimerRef.current = setTimeout(() => {
           fetchToken();
         }, TOKEN_REFRESH_MS);
@@ -253,12 +259,11 @@ export function LiveStreamTile({
             <Loader2 className="h-6 w-6 animate-spin text-white/80" />
           </div>
         ) : playerUrl ? (
-          <iframe
+          <DashcamFrame
             src={playerUrl}
             title={`${driverName} dashcam`}
-            className="aspect-video w-full border-0 bg-black"
-            allow="autoplay; fullscreen; encrypted-media"
-            referrerPolicy="no-referrer"
+            className="aspect-video"
+            audio={audio}
           />
         ) : token ? (
           <LiveStreamRoom token={token} onDisconnect={stopWatching} compact />
@@ -297,6 +302,7 @@ export function LiveStreamViewer({
   const [open, setOpen] = useState(false);
   const [token, setToken] = useState<string | null>(null);
   const [playerUrl, setPlayerUrl] = useState<string | null>(null);
+  const [audio, setAudio] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const refreshTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -318,9 +324,11 @@ export function LiveStreamViewer({
     try {
       const result = await resolveCabFeed(driverId, schoolId, role);
       setPlayerUrl(result.playerUrl);
+      setAudio(result.audio);
       setToken(result.token);
       clearRefresh();
-      if (result.token) {
+      // Dashcam player sessions expire too, so refresh them like LiveKit tokens.
+      if (result.token || result.playerUrl) {
         refreshTimerRef.current = setTimeout(() => {
           fetchToken();
         }, TOKEN_REFRESH_MS);
@@ -351,12 +359,11 @@ export function LiveStreamViewer({
 
   const mediaReady = Boolean(token || playerUrl);
   const media = playerUrl ? (
-    <iframe
+    <DashcamFrame
       src={playerUrl}
       title={`${driverName} dashcam`}
-      className="h-[420px] w-full border-0 bg-black"
-      allow="autoplay; fullscreen; encrypted-media"
-      referrerPolicy="no-referrer"
+      className="h-[420px]"
+      audio={audio}
     />
   ) : token ? (
     <LiveStreamRoom token={token} onDisconnect={stopWatching} />

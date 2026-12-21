@@ -20,6 +20,7 @@ function traqcareLivePlugin(env: Record<string, string>): Plugin {
       const result = await vehiclePlayerPayload({
         authorization: req.headers.authorization || "",
         token: env.TRAQCARE_ACCESS_TOKEN,
+        apiKey: env.TRAQCARE_API_KEY,
         base: env.TRAQCARE_BASE_URL || "https://a1.traqcare.com/v2.12",
         serviceKey: env.SUPABASE_SERVICE_ROLE_KEY,
         driverId: Number(params.searchParams.get("driverId")),

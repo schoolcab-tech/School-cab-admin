@@ -22,6 +22,7 @@ export type Vehicle = {
   tracking_source: "phone" | "dashcam";
   tracking_provider: string | null;
   dashcam_imei: string | null;
+  parent_dashcam_enabled: boolean;
   is_live: boolean;
 };
 
@@ -41,6 +42,7 @@ export type VehicleInput = {
   tracking_source: "phone" | "dashcam";
   tracking_provider: string | null;
   dashcam_imei: string | null;
+  parent_dashcam_enabled: boolean;
   driver_id: number | null;
 };
 
@@ -68,7 +70,7 @@ export async function getAllVehicles(opts?: {
   let vehiclesQuery = db
     .from("vehicles")
     .select(
-      "vehicle_id, cab_number, vehicle_type, cab_capacity, tracking_source, tracking_provider, dashcam_imei, driver_id, drivers!vehicles_driver_id_fkey(driver_id, name, phone, license_number, is_verified, schools_serving, deleted_at)"
+      "vehicle_id, cab_number, vehicle_type, cab_capacity, tracking_source, tracking_provider, dashcam_imei, parent_dashcam_enabled, driver_id, drivers!vehicles_driver_id_fkey(driver_id, name, phone, license_number, is_verified, schools_serving, deleted_at)"
     )
     .is("deleted_at", null)
     .order("cab_number", { ascending: true });
@@ -147,6 +149,7 @@ export async function getAllVehicles(opts?: {
       tracking_source: row.tracking_source === "dashcam" ? "dashcam" : "phone",
       tracking_provider: row.tracking_provider || null,
       dashcam_imei: row.dashcam_imei || null,
+      parent_dashcam_enabled: row.parent_dashcam_enabled === true,
       is_live: isLive,
     };
   });
@@ -253,6 +256,7 @@ export async function saveVehicle(vehicleId: number | null, input: VehicleInput)
     tracking_source: input.tracking_source,
     tracking_provider: input.tracking_source === "dashcam" ? input.tracking_provider : null,
     dashcam_imei: input.tracking_source === "dashcam" ? input.dashcam_imei?.trim() || null : null,
+    parent_dashcam_enabled: input.tracking_source === "dashcam" && input.parent_dashcam_enabled,
     driver_id: input.driver_id,
   };
 

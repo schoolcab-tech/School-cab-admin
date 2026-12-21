@@ -5,6 +5,7 @@ import "leaflet/dist/leaflet.css";
 import { DashboardLayout } from "@/components/DashboardLayout";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { DashcamFrame } from "@/components/tracking/DashcamFrame";
 import { useSimpleQuery } from "@/hooks/useSimpleQuery";
 import {
   getVehicleDashcamPlayerUrl,
@@ -56,7 +57,7 @@ function Stat({ label, value }: { label: string; value: string }) {
 }
 
 function DashcamPlayer({ driverId, schoolId }: { driverId: number; schoolId: number }) {
-  const { data: url, isLoading, error } = useSimpleQuery(
+  const { data: player, isLoading, error } = useSimpleQuery(
     () => getVehicleDashcamPlayerUrl(driverId, schoolId),
     [driverId, schoolId]
   );
@@ -66,26 +67,25 @@ function DashcamPlayer({ driverId, schoolId }: { driverId: number; schoolId: num
       <CardHeader className="pb-3">
         <CardTitle className="text-xl">Live camera</CardTitle>
         <p className="text-sm text-muted-foreground">
-          Front and cabin views from the dashcam. Playback starts on its own.
+          Front and cabin views from the dashcam. Playback starts on its own, muted. Press Listen for cabin audio.
         </p>
       </CardHeader>
       <CardContent className="p-0">
         {error && (
           <p className="px-6 pb-6 text-sm text-destructive">{error.message}</p>
         )}
-        {isLoading && !url && (
+        {isLoading && !player && (
           <div className="flex h-[640px] items-center justify-center gap-2 bg-black text-white/70">
             <Loader2 className="h-4 w-4 animate-spin" />
             Opening camera…
           </div>
         )}
-        {url && (
-          <iframe
-            src={url}
+        {player && (
+          <DashcamFrame
+            src={player.url}
             title="Dashcam live stream"
-            className="h-[640px] w-full border-0 bg-black"
-            allow="autoplay; fullscreen; encrypted-media"
-            referrerPolicy="no-referrer"
+            className="h-[640px]"
+            audio={player.audio}
           />
         )}
       </CardContent>
