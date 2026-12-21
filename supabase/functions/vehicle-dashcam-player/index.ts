@@ -23,6 +23,7 @@ serve(async (req) => {
   const anonKey = Deno.env.get("SUPABASE_ANON_KEY")!;
   const serviceKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
   const fallbackToken = Deno.env.get("TRAQCARE_ACCESS_TOKEN");
+  const fallbackApiKey = Deno.env.get("TRAQCARE_API_KEY");
   const fallbackBase = (Deno.env.get("TRAQCARE_BASE_URL") || "https://a1.traqcare.com/v2.12").replace(/\/$/, "");
 
   const jwt = req.headers.get("Authorization")?.replace(/^Bearer\s+/i, "").trim();
@@ -94,6 +95,8 @@ serve(async (req) => {
       }
     }
   }
+  // Everyone allowed above is staff watching from the admin panel: always on, with audio.
+  const isStaff = allowed;
   if (!allowed && Number.isInteger(studentId)) {
     const { data: student } = await admin
       .from("students")
@@ -104,15 +107,6 @@ serve(async (req) => {
   }
   if (!allowed) return jsonResponse({ error: "Dashcam access denied" }, 403);
 
-  const { data: school } = await admin
-    .from("schools")
-    .select("livestream_enabled")
-    .eq("school_id", schoolId)
-    .maybeSingle();
-  if (!school?.livestream_enabled) {
-    return jsonResponse({ error: "Camera streaming is off for this school" }, 403);
-  }
-
   const { data: driver } = await admin
     .from("drivers")
     .select("schools_serving, tracking_source, dashcam_imei, tracking_provider")
@@ -120,7 +114,7 @@ serve(async (req) => {
     .maybeSingle();
   const { data: vehicle, error: vehicleError } = await admin
     .from("vehicles")
-    .select("tracking_source, dashcam_imei, tracking_provider")
+    .select("tracking_source, dashcam_imei, tracking_provider, parent_dashcam_enabled")
     .eq("driver_id", driverId)
     .is("deleted_at", null)
     .maybeSingle();
@@ -134,8 +128,34 @@ serve(async (req) => {
   const serves = Array.isArray(driver.schools_serving) && driver.schools_serving.map(Number).includes(schoolId);
   if (!serves) return jsonResponse({ error: "Dashcam access denied" }, 403);
 
+  // Parents need the school switch and this cab's switch, both on.
+  if (!isStaff) {
+    const { data: school } = await admin
+      .from("schools")
+      .select("livestream_enabled")
+      .eq("school_id", schoolId)
+      .maybeSingle();
+    if (!school?.livestream_enabled) {
+      return jsonResponse({ error: "Camera streaming is off for this school" }, 403);
+    }
+    if (vehicleError || vehicle?.parent_dashcam_enabled !== true) {
+      return jsonResponse({ error: "Live camera isn't available for this cab" }, 403);
+    }
+  }
+
   const slug = provider || "traqcare";
   const { data: playerConfig } = await admin.rpc("tracking_player_config", { p_slug: slug });
+  const apiKey = playerConfig?.api_key || (slug === "traqcare" ? fallbackApiKey : null);
+  const audio = isStaff;
+
+  // Preferred: a player session from the TraqCare API. The token in it is for
+  // this cab only and expires, so it is safe to hand to a parent's phone.
+  if (apiKey) {
+    const sessionUrl = await playerSessionUrl(slug, apiKey, imei);
+    if (sessionUrl) return jsonResponse({ url: sessionUrl, audio });
+  }
+
+  // Fallback while the API key is not set up: the account-wide video token.
   const token = playerConfig?.video_token || (slug === "traqcare" ? fallbackToken : null);
   const base = (playerConfig?.gps_base_url || fallbackBase).replace(/\/$/, "");
   const playerBase = (playerConfig?.player_base_url || "https://video.traqcare.com/").replace(/\/$/, "");
@@ -152,5 +172,41 @@ serve(async (req) => {
     wsUrl,
     apiUrl: base,
   }).toString()}`;
-  return jsonResponse({ url: playerUrl });
+  return jsonResponse({ url: playerUrl, audio });
 });
+
+const TRAQCARE_API = "https://api.traqcare.com";
+const SESSION_MINUTES = 120;
+// Sessions last 2 hours and are reused while at least 1 hour is left, so every
+// viewer gets an hour or more, and a bus full of parents opening the camera
+// stays well under the limit of 120 sessions a minute.
+const REUSE_MARGIN_MS = 60 * 60 * 1000;
+const sessionCache = new Map<string, { url: string; expiresAt: number }>();
+
+async function playerSessionUrl(slug: string, apiKey: string, imei: string): Promise<string | null> {
+  const cacheKey = `${slug}:${imei}`;
+  const cached = sessionCache.get(cacheKey);
+  if (cached && cached.expiresAt - REUSE_MARGIN_MS > Date.now()) return cached.url;
+  try {
+    const response = await fetch(
+      `${TRAQCARE_API}/tracking/video/player-session?key=${encodeURIComponent(apiKey)}`,
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ imei, mode: "live", layout: 2, autoPlay: true, expiresIn: SESSION_MINUTES }),
+      },
+    );
+    if (!response.ok) {
+      console.error(`player-session failed for ${slug}: ${response.status}`);
+      return null;
+    }
+    const body = await response.json();
+    if (typeof body?.playerUrl !== "string") return null;
+    const expiresAt = Date.parse(body.expiresAt) || Date.now() + SESSION_MINUTES * 60 * 1000;
+    sessionCache.set(cacheKey, { url: body.playerUrl, expiresAt });
+    return body.playerUrl;
+  } catch (error) {
+    console.error("player-session error", error);
+    return null;
+  }
+}

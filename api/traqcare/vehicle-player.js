@@ -13,6 +13,7 @@ export default async function handler(req, res) {
   const result = await vehiclePlayerPayload({
     authorization: req.headers.authorization || "",
     token: process.env.TRAQCARE_ACCESS_TOKEN,
+    apiKey: process.env.TRAQCARE_API_KEY,
     base: process.env.TRAQCARE_BASE_URL || "https://a1.traqcare.com/v2.12",
     serviceKey: process.env.SUPABASE_SERVICE_ROLE_KEY,
     driverId,
@@ -25,6 +26,7 @@ export default async function handler(req, res) {
 export async function vehiclePlayerPayload({
   authorization,
   token,
+  apiKey,
   base,
   serviceKey,
   driverId,
@@ -42,7 +44,7 @@ export async function vehiclePlayerPayload({
     if (!user) return { status: 401, body: { error: "Sign in required" } };
     const reader = serviceKey || jwt;
     const userJwt = serviceKey ? null : jwt;
-    const allowed = await callerCanWatch({
+    const access = await callerCanWatch({
       key: reader,
       userJwt,
       userId: user.id,
@@ -50,12 +52,9 @@ export async function vehiclePlayerPayload({
       studentId,
       driverId,
     });
-    if (!allowed) return { status: 403, body: { error: "Dashcam access denied" } };
-
-    const school = await restGet(reader, `schools?select=livestream_enabled&school_id=eq.${schoolId}`, userJwt);
-    if (!school[0]?.livestream_enabled) {
-      return { status: 403, body: { error: "Camera streaming is off for this school" } };
-    }
+    if (!access) return { status: 403, body: { error: "Dashcam access denied" } };
+    // Staff watch from the admin panel: always on, with audio.
+    const isStaff = access === "staff";
     const drivers = await restGet(
       reader,
       `drivers?select=schools_serving,tracking_source,dashcam_imei,tracking_provider&driver_id=eq.${driverId}`,
@@ -63,7 +62,7 @@ export async function vehiclePlayerPayload({
     );
     const vehicles = await restGet(
       reader,
-      `vehicles?select=tracking_source,dashcam_imei,tracking_provider&driver_id=eq.${driverId}&deleted_at=is.null`,
+      `vehicles?select=tracking_source,dashcam_imei,tracking_provider,parent_dashcam_enabled&driver_id=eq.${driverId}&deleted_at=is.null`,
       userJwt
     );
     const driver = drivers[0];
@@ -75,8 +74,26 @@ export async function vehiclePlayerPayload({
       && driver.schools_serving.map(Number).includes(schoolId);
     if (!servesSchool) return { status: 403, body: { error: "Dashcam access denied" } };
 
+    // Parents need the school switch and this cab's switch, both on.
+    if (!isStaff) {
+      const school = await restGet(reader, `schools?select=livestream_enabled&school_id=eq.${schoolId}`, userJwt);
+      if (!school[0]?.livestream_enabled) {
+        return { status: 403, body: { error: "Camera streaming is off for this school" } };
+      }
+      if (vehicles[0]?.parent_dashcam_enabled !== true) {
+        return { status: 403, body: { error: "Live camera isn't available for this cab" } };
+      }
+    }
+
     const slug = device.tracking_provider || "traqcare";
     const playerConfig = serviceKey ? await playerConfigFor(serviceKey, slug) : null;
+    const audio = isStaff;
+    const sessionKey = playerConfig?.api_key || (slug === "traqcare" ? apiKey : null);
+    if (sessionKey) {
+      const sessionUrl = await playerSessionUrl(slug, sessionKey, device.dashcam_imei);
+      if (sessionUrl) return { status: 200, body: { url: sessionUrl, audio } };
+    }
+    // Fallback while the API key is not set up: the account-wide video token.
     const videoToken = playerConfig?.video_token || (slug === "traqcare" ? token : null);
     if (!videoToken) {
       return { status: 503, body: { error: "Video token is not stored for this dashcam account" } };
@@ -91,7 +108,7 @@ export async function vehiclePlayerPayload({
       wsUrl: playerConfig?.ws_url || "wss://ws.traqcare.com",
       apiUrl,
     }).toString()}`;
-    return { status: 200, body: { url } };
+    return { status: 200, body: { url, audio } };
   } catch {
     return { status: 502, body: { error: "Could not open the dashcam player" } };
   }
@@ -107,6 +124,7 @@ async function getUser(jwt) {
   return user;
 }
 
+/** Returns "staff", "parent", or null when the caller may not watch. */
 async function callerCanWatch({ key, userJwt, userId, schoolId, studentId, driverId }) {
   const roles = await restGet(
     key,
@@ -114,14 +132,14 @@ async function callerCanWatch({ key, userJwt, userId, schoolId, studentId, drive
     userJwt
   );
   const role = roles[0]?.role;
-  if (role === "master_admin" || role === "admin") return true;
+  if (role === "master_admin" || role === "admin") return "staff";
   if (role === "school_admin") {
     const rows = await restGet(
       key,
       `school_admins?select=school_admin_id&user_id=eq.${userId}&school_id=eq.${schoolId}&is_active=eq.true`,
       userJwt
     );
-    if (rows.length > 0) return true;
+    if (rows.length > 0) return "staff";
   }
   if (role === "sub_admin" || role === "moderator") {
     const flag = await restGet(
@@ -143,7 +161,7 @@ async function callerCanWatch({ key, userJwt, userId, schoolId, studentId, drive
             `fleet_cab_mappings?select=mapping_id&owner_id=eq.${ownerId}&driver_id=eq.${driverId}&is_active=eq.true`,
             userJwt
           );
-          if (maps.length > 0) return true;
+          if (maps.length > 0) return "staff";
         }
       } else {
         const mods = await restGet(
@@ -152,17 +170,18 @@ async function callerCanWatch({ key, userJwt, userId, schoolId, studentId, drive
           userJwt
         );
         const modId = mods[0]?.moderator_id;
-        if (modId != null && Number(flag[0]?.moderator_id) === Number(modId)) return true;
+        if (modId != null && Number(flag[0]?.moderator_id) === Number(modId)) return "staff";
       }
     }
   }
-  if (!Number.isInteger(studentId)) return false;
+  if (!Number.isInteger(studentId)) return null;
   const students = await restGet(
     key,
     `students?select=user_id,school_id&student_id=eq.${studentId}`,
     userJwt
   );
-  return students[0]?.user_id === userId && Number(students[0]?.school_id) === schoolId;
+  const isParent = students[0]?.user_id === userId && Number(students[0]?.school_id) === schoolId;
+  return isParent ? "parent" : null;
 }
 
 async function playerConfigFor(serviceKey, slug) {
@@ -187,4 +206,40 @@ async function restGet(key, path, userJwt) {
   const response = await fetch(`${SUPABASE_URL}/rest/v1/${path}`, { headers });
   if (!response.ok) return [];
   return response.json();
+}
+
+const TRAQCARE_API = "https://api.traqcare.com";
+const SESSION_MINUTES = 120;
+// Sessions last 2 hours and are reused while at least 1 hour is left, so every
+// viewer gets an hour or more, well under the limit of 120 sessions a minute.
+const REUSE_MARGIN_MS = 60 * 60 * 1000;
+const sessionCache = new Map();
+
+/** Opens a per-cab player session. Its token covers this cab only and expires. */
+export async function playerSessionUrl(slug, apiKey, imei) {
+  const cacheKey = `${slug}:${imei}`;
+  const cached = sessionCache.get(cacheKey);
+  if (cached && cached.expiresAt - REUSE_MARGIN_MS > Date.now()) return cached.url;
+  try {
+    const response = await fetch(
+      `${TRAQCARE_API}/tracking/video/player-session?key=${encodeURIComponent(apiKey)}`,
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ imei, mode: "live", layout: 2, autoPlay: true, expiresIn: SESSION_MINUTES }),
+      }
+    );
+    if (!response.ok) {
+      console.error(`player-session failed for ${slug}: ${response.status}`);
+      return null;
+    }
+    const body = await response.json();
+    if (typeof body?.playerUrl !== "string") return null;
+    const expiresAt = Date.parse(body.expiresAt) || Date.now() + SESSION_MINUTES * 60 * 1000;
+    sessionCache.set(cacheKey, { url: body.playerUrl, expiresAt });
+    return body.playerUrl;
+  } catch (error) {
+    console.error("player-session error", error);
+    return null;
+  }
 }

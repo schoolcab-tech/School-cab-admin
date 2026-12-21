@@ -3,6 +3,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import {
   Form,
   FormControl,
+  FormDescription,
   FormField,
   FormItem,
   FormLabel,
@@ -47,6 +48,7 @@ const formSchema = z
     tracking_source: z.enum(["phone", "dashcam"]).default("phone"),
     tracking_provider: z.enum(["traqcare", "traqcare-knavigo"]).default("traqcare"),
     dashcam_imei: z.string().optional(),
+    parent_dashcam_enabled: z.boolean().default(false),
     driver_id: z.string().default("none"),
   })
   .superRefine((value, ctx) => {
@@ -76,6 +78,7 @@ export function VehicleForm({ vehicleId }: { vehicleId?: number }) {
       tracking_source: "phone",
       tracking_provider: "traqcare",
       dashcam_imei: "",
+      parent_dashcam_enabled: false,
       driver_id: "none",
     },
   });
@@ -119,6 +122,7 @@ export function VehicleForm({ vehicleId }: { vehicleId?: number }) {
           tracking_provider:
             vehicle.tracking_provider === "traqcare-knavigo" ? "traqcare-knavigo" : "traqcare",
           dashcam_imei: vehicle.dashcam_imei || "",
+          parent_dashcam_enabled: vehicle.parent_dashcam_enabled,
           driver_id: vehicle.driver_id != null ? String(vehicle.driver_id) : "none",
         });
       })
@@ -149,6 +153,7 @@ export function VehicleForm({ vehicleId }: { vehicleId?: number }) {
         tracking_source: data.tracking_source,
         tracking_provider: data.tracking_source === "dashcam" ? data.tracking_provider : null,
         dashcam_imei: data.tracking_source === "dashcam" ? data.dashcam_imei?.trim() || null : null,
+        parent_dashcam_enabled: data.tracking_source === "dashcam" && data.parent_dashcam_enabled,
         driver_id: Number.isInteger(driverId) ? driverId : null,
       });
       toast({
@@ -332,6 +337,24 @@ export function VehicleForm({ vehicleId }: { vehicleId?: number }) {
                         <Input placeholder="124082278812" {...field} />
                       </FormControl>
                       <FormMessage />
+                    </FormItem>
+                  )}
+                />
+                <FormField
+                  control={form.control}
+                  name="parent_dashcam_enabled"
+                  render={({ field }) => (
+                    <FormItem className="flex flex-row items-center justify-between rounded-lg border p-4">
+                      <div className="space-y-0.5">
+                        <FormLabel>Show dashcam to parents</FormLabel>
+                        <FormDescription>
+                          Parents see video only, and only when camera streaming is on for the school.
+                          Admins can always watch with audio.
+                        </FormDescription>
+                      </div>
+                      <FormControl>
+                        <Switch checked={field.value} onCheckedChange={field.onChange} />
+                      </FormControl>
                     </FormItem>
                   )}
                 />
