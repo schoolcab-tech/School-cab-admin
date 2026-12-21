@@ -231,6 +231,18 @@ const navigationItems: NavItem[] = [
     roles: ['master_admin', 'admin'],
   },
   {
+    title: "Route Owners",
+    url: "/master-admin/route-owners",
+    icon: ClipboardList,
+    roles: ['master_admin', 'admin'],
+  },
+  {
+    title: "Ops Team",
+    url: "/master-admin/ops-team",
+    icon: Users,
+    roles: ['master_admin', 'admin'],
+  },
+  {
     title: "Auto trips",
     url: "/master-admin/auto-trips",
     icon: Zap,
@@ -391,6 +403,14 @@ const navigationItems: NavItem[] = [
     roles: ['school_admin'],
   },
 
+  // Ops team items
+  {
+    title: "My Routes",
+    url: "/ops/my-routes",
+    icon: Route,
+    roles: ['ops'],
+  },
+
   // Moderator items
   {
     title: "Dashboard",
@@ -498,6 +518,7 @@ const adminGroups: NavGroup[] = [
       "/route-ordering",
       "/routes",
       "/master-admin/geofences",
+      "/master-admin/route-owners",
     ],
   },
   {
@@ -552,6 +573,7 @@ const adminGroups: NavGroup[] = [
       "/master-admin/platform-admins",
       "/master-admin/school-admins",
       "/master-admin/moderators",
+      "/master-admin/ops-team",
     ],
   },
 ];

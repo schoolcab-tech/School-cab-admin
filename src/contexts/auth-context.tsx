@@ -246,6 +246,20 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
           suspended = !moderator?.is_active;
           modId = moderator?.moderator_id ?? null;
         }
+      } else if (roleStr === 'ops') {
+        // Ops team members are suspended when their ops_people row is inactive or missing.
+        const { data: opsPerson, error: opsError } = await (supabase as any)
+          .from('ops_people')
+          .select('is_active')
+          .eq('auth_user_id', userId)
+          .maybeSingle();
+
+        if (opsError) {
+          console.error('checkUserRole: Error fetching ops person status:', opsError);
+          suspended = true;
+        } else {
+          suspended = !opsPerson?.is_active;
+        }
       } else if (isUserMasterAdmin || roleStr === 'admin') {
         const { data: platformAdmin } = await (supabase as any)
           .from('platform_admins')

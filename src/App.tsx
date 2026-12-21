@@ -88,6 +88,9 @@ import FleetOwnersPage from "./pages/master-admin/FleetOwnersPage";
 import LiveTrackingPage from "./pages/master-admin/LiveTrackingPage";
 import DashcamPage from "./pages/master-admin/DashcamPage";
 import GeofencesPage from "./pages/master-admin/GeofencesPage";
+import OpsTeamPage from "./pages/master-admin/OpsTeamPage";
+import RouteOwnersPage from "./pages/master-admin/RouteOwnersPage";
+import OpsMyRoutesPage from "./pages/ops/OpsMyRoutesPage";
 import AutoTripsPage from "./pages/master-admin/AutoTripsPage";
 import DriverTrackingDetailPage from "./pages/tracking/DriverTrackingDetailPage";
 import SchoolAdminsPage from "./pages/master-admin/SchoolAdminsPage";
@@ -546,6 +549,22 @@ const AppRoutes = () => {
         }
       />
       <Route
+        path="/master-admin/ops-team"
+        element={
+          <RoleBasedRoute allowedRoles={["master_admin", "admin"]}>
+            <OpsTeamPage />
+          </RoleBasedRoute>
+        }
+      />
+      <Route
+        path="/master-admin/route-owners"
+        element={
+          <RoleBasedRoute allowedRoles={["master_admin", "admin"]}>
+            <RouteOwnersPage />
+          </RoleBasedRoute>
+        }
+      />
+      <Route
         path="/master-admin/geofences"
         element={
           <RoleBasedRoute allowedRoles={["master_admin", "admin"]}>
@@ -760,6 +779,16 @@ const AppRoutes = () => {
         element={
           <RoleBasedRoute allowedRoles={["school_admin"]}>
             <SchoolAdminProfilePage />
+          </RoleBasedRoute>
+        }
+      />
+
+      {/* Ops team */}
+      <Route
+        path="/ops/my-routes"
+        element={
+          <RoleBasedRoute allowedRoles={["ops", "master_admin", "admin"]}>
+            <OpsMyRoutesPage />
           </RoleBasedRoute>
         }
       />
