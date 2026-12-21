@@ -36,6 +36,8 @@ export const RoleBasedRedirect = () => {
       return <Navigate to="/school-admin/dashboard" replace />;
     case 'moderator':
       return <Navigate to="/moderator/dashboard" replace />;
+    case 'ops':
+      return <Navigate to="/ops/my-routes" replace />;
     case 'master_admin':
     case 'admin':
       return <Navigate to="/dashboard" replace />;
