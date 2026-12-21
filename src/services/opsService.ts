@@ -128,7 +128,7 @@ export async function getRoutes(): Promise<RouteRow[]> {
     fetchAll((from, to) =>
       db
         .from("bookings")
-        .select("booking_id, driver_id, morning_driver_id, evening_driver_id, school_id")
+        .select("booking_id, driver_id, school_id")
         .eq("status", "confirmed")
         .eq("booking_type", "monthly")
         .order("booking_id")
@@ -165,14 +165,8 @@ export async function getRoutes(): Promise<RouteRow[]> {
   };
 
   for (const b of bookings) {
-    // A booking can have a different driver in the morning and the evening.
-    const drivers = new Set<number>(
-      [b.morning_driver_id ?? b.driver_id, b.evening_driver_id ?? b.driver_id].filter(Boolean)
-    );
-    drivers.forEach((d) => {
-      const r = touch(d, b.school_id);
-      if (r) r.students += 1;
-    });
+    const r = touch(b.driver_id, b.school_id);
+    if (r) r.students += 1;
   }
   for (const s of schedules) {
     const r = touch(s.driver_id, s.school_id);
