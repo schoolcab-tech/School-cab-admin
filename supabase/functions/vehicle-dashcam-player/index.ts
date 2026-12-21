@@ -114,7 +114,7 @@ serve(async (req) => {
     .maybeSingle();
   const { data: vehicle, error: vehicleError } = await admin
     .from("vehicles")
-    .select("tracking_source, dashcam_imei, tracking_provider, parent_dashcam_enabled")
+    .select("tracking_source, dashcam_imei, tracking_provider, parent_dashcam_enabled, parent_dashcam_audio")
     .eq("driver_id", driverId)
     .is("deleted_at", null)
     .maybeSingle();
@@ -146,7 +146,8 @@ serve(async (req) => {
   const slug = provider || "traqcare";
   const { data: playerConfig } = await admin.rpc("tracking_player_config", { p_slug: slug });
   const apiKey = playerConfig?.api_key || (slug === "traqcare" ? fallbackApiKey : null);
-  const audio = isStaff;
+  // Staff always get audio; parents only on cabs where the admin turned it on.
+  const audio = isStaff || (!vehicleError && vehicle?.parent_dashcam_audio === true);
 
   // Preferred: a player session from the TraqCare API. The token in it is for
   // this cab only and expires, so it is safe to hand to a parent's phone.

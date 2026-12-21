@@ -62,7 +62,7 @@ export async function vehiclePlayerPayload({
     );
     const vehicles = await restGet(
       reader,
-      `vehicles?select=tracking_source,dashcam_imei,tracking_provider,parent_dashcam_enabled&driver_id=eq.${driverId}&deleted_at=is.null`,
+      `vehicles?select=tracking_source,dashcam_imei,tracking_provider,parent_dashcam_enabled,parent_dashcam_audio&driver_id=eq.${driverId}&deleted_at=is.null`,
       userJwt
     );
     const driver = drivers[0];
@@ -87,7 +87,8 @@ export async function vehiclePlayerPayload({
 
     const slug = device.tracking_provider || "traqcare";
     const playerConfig = serviceKey ? await playerConfigFor(serviceKey, slug) : null;
-    const audio = isStaff;
+    // Staff always get audio; parents only on cabs where the admin turned it on.
+    const audio = isStaff || vehicles[0]?.parent_dashcam_audio === true;
     const sessionKey = playerConfig?.api_key || (slug === "traqcare" ? apiKey : null);
     if (sessionKey) {
       const sessionUrl = await playerSessionUrl(slug, sessionKey, device.dashcam_imei);

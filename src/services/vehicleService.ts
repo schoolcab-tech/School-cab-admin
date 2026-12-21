@@ -23,6 +23,7 @@ export type Vehicle = {
   tracking_provider: string | null;
   dashcam_imei: string | null;
   parent_dashcam_enabled: boolean;
+  parent_dashcam_audio: boolean;
   is_live: boolean;
 };
 
@@ -43,6 +44,7 @@ export type VehicleInput = {
   tracking_provider: string | null;
   dashcam_imei: string | null;
   parent_dashcam_enabled: boolean;
+  parent_dashcam_audio: boolean;
   driver_id: number | null;
 };
 
@@ -70,7 +72,7 @@ export async function getAllVehicles(opts?: {
   let vehiclesQuery = db
     .from("vehicles")
     .select(
-      "vehicle_id, cab_number, vehicle_type, cab_capacity, tracking_source, tracking_provider, dashcam_imei, parent_dashcam_enabled, driver_id, drivers!vehicles_driver_id_fkey(driver_id, name, phone, license_number, is_verified, schools_serving, deleted_at)"
+      "vehicle_id, cab_number, vehicle_type, cab_capacity, tracking_source, tracking_provider, dashcam_imei, parent_dashcam_enabled, parent_dashcam_audio, driver_id, drivers!vehicles_driver_id_fkey(driver_id, name, phone, license_number, is_verified, schools_serving, deleted_at)"
     )
     .is("deleted_at", null)
     .order("cab_number", { ascending: true });
@@ -150,6 +152,7 @@ export async function getAllVehicles(opts?: {
       tracking_provider: row.tracking_provider || null,
       dashcam_imei: row.dashcam_imei || null,
       parent_dashcam_enabled: row.parent_dashcam_enabled === true,
+      parent_dashcam_audio: row.parent_dashcam_audio === true,
       is_live: isLive,
     };
   });
@@ -257,6 +260,8 @@ export async function saveVehicle(vehicleId: number | null, input: VehicleInput)
     tracking_provider: input.tracking_source === "dashcam" ? input.tracking_provider : null,
     dashcam_imei: input.tracking_source === "dashcam" ? input.dashcam_imei?.trim() || null : null,
     parent_dashcam_enabled: input.tracking_source === "dashcam" && input.parent_dashcam_enabled,
+    parent_dashcam_audio:
+      input.tracking_source === "dashcam" && input.parent_dashcam_enabled && input.parent_dashcam_audio,
     driver_id: input.driver_id,
   };
 
