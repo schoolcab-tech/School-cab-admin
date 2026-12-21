@@ -49,6 +49,7 @@ const formSchema = z
     tracking_provider: z.enum(["traqcare", "traqcare-knavigo"]).default("traqcare"),
     dashcam_imei: z.string().optional(),
     parent_dashcam_enabled: z.boolean().default(false),
+    parent_dashcam_audio: z.boolean().default(false),
     driver_id: z.string().default("none"),
   })
   .superRefine((value, ctx) => {
@@ -79,6 +80,7 @@ export function VehicleForm({ vehicleId }: { vehicleId?: number }) {
       tracking_provider: "traqcare",
       dashcam_imei: "",
       parent_dashcam_enabled: false,
+      parent_dashcam_audio: false,
       driver_id: "none",
     },
   });
@@ -123,6 +125,7 @@ export function VehicleForm({ vehicleId }: { vehicleId?: number }) {
             vehicle.tracking_provider === "traqcare-knavigo" ? "traqcare-knavigo" : "traqcare",
           dashcam_imei: vehicle.dashcam_imei || "",
           parent_dashcam_enabled: vehicle.parent_dashcam_enabled,
+          parent_dashcam_audio: vehicle.parent_dashcam_audio,
           driver_id: vehicle.driver_id != null ? String(vehicle.driver_id) : "none",
         });
       })
@@ -154,6 +157,8 @@ export function VehicleForm({ vehicleId }: { vehicleId?: number }) {
         tracking_provider: data.tracking_source === "dashcam" ? data.tracking_provider : null,
         dashcam_imei: data.tracking_source === "dashcam" ? data.dashcam_imei?.trim() || null : null,
         parent_dashcam_enabled: data.tracking_source === "dashcam" && data.parent_dashcam_enabled,
+        parent_dashcam_audio:
+          data.tracking_source === "dashcam" && data.parent_dashcam_enabled && data.parent_dashcam_audio,
         driver_id: Number.isInteger(driverId) ? driverId : null,
       });
       toast({
@@ -348,7 +353,7 @@ export function VehicleForm({ vehicleId }: { vehicleId?: number }) {
                       <div className="space-y-0.5">
                         <FormLabel>Show dashcam to parents</FormLabel>
                         <FormDescription>
-                          Parents see video only, and only when camera streaming is on for the school.
+                          Parents can watch this cab's dashcam when camera streaming is on for the school.
                           Admins can always watch with audio.
                         </FormDescription>
                       </div>
@@ -358,6 +363,26 @@ export function VehicleForm({ vehicleId }: { vehicleId?: number }) {
                     </FormItem>
                   )}
                 />
+                {form.watch("parent_dashcam_enabled") && (
+                  <FormField
+                    control={form.control}
+                    name="parent_dashcam_audio"
+                    render={({ field }) => (
+                      <FormItem className="flex flex-row items-center justify-between rounded-lg border p-4">
+                        <div className="space-y-0.5">
+                          <FormLabel>Parents can hear audio</FormLabel>
+                          <FormDescription>
+                            Parents on this cab hear cabin audio through the speaker icon on each camera.
+                            Off means video only.
+                          </FormDescription>
+                        </div>
+                        <FormControl>
+                          <Switch checked={field.value} onCheckedChange={field.onChange} />
+                        </FormControl>
+                      </FormItem>
+                    )}
+                  />
+                )}
               </>
             )}
           </CardContent>
