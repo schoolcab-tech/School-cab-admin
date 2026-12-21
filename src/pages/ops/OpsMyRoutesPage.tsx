@@ -9,7 +9,8 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { useSimpleQuery } from "@/hooks/useSimpleQuery";
-import { MyRoute, getMyRoutes } from "@/services/opsService";
+import { Link } from "react-router-dom";
+import { MyRoute, getAlerts, getMyRoutes } from "@/services/opsService";
 
 const ALL = "all";
 // A driver whose phone has not reported in this long is shown as offline.
@@ -21,7 +22,7 @@ function hhmm(value: string | null) {
 
 function liveState(route: MyRoute): { label: string; variant: "default" | "secondary" | "outline" | "destructive" } {
   if (route.trip_session_id) {
-    return { label: `${route.trip_type === "evening" ? "Evening" : "Morning"} trip ${route.trip_status || "running"}`, variant: "default" };
+    return { label: `${route.trip_type === "drop" ? "Evening" : "Morning"} trip ${route.trip_status || "running"}`, variant: "default" };
   }
   if (!route.last_seen_at) return { label: "No location yet", variant: "outline" };
   if (Date.now() - new Date(route.last_seen_at).getTime() > OFFLINE_AFTER_MS) return { label: "Offline", variant: "destructive" };
@@ -31,6 +32,14 @@ function liveState(route: MyRoute): { label: string; variant: "default" | "secon
 export default function OpsMyRoutesPage() {
   const [tick, setTick] = useState(0);
   const routes = useSimpleQuery(getMyRoutes, [tick], { refetchInterval: 60000 });
+  const alerts = useSimpleQuery(() => getAlerts(false, 2), [tick], { refetchInterval: 60000 });
+  const alertCount = useMemo(() => {
+    const map = new Map<string, number>();
+    (alerts.data || [])
+      .filter((a) => !a.is_shadow)
+      .forEach((a) => map.set(`${a.driver_id}:${a.school_id}`, (map.get(`${a.driver_id}:${a.school_id}`) || 0) + 1));
+    return map;
+  }, [alerts.data]);
   const [owner, setOwner] = useState(ALL);
   const [search, setSearch] = useState("");
 
@@ -132,7 +141,13 @@ export default function OpsMyRoutesPage() {
                     <div className="flex flex-wrap gap-2 border-t pt-2 text-xs text-muted-foreground">
                       <span>Owner: {r.owner_name}</span>
                       {r.covering && <Badge variant="outline">Covering</Badge>}
-                      <span className="ml-auto">Alerts: coming soon</span>
+                      <Link to="/ops/alerts" className="ml-auto">
+                        {alertCount.get(`${r.driver_id}:${r.school_id}`) ? (
+                          <Badge variant="destructive">{alertCount.get(`${r.driver_id}:${r.school_id}`)} open alerts</Badge>
+                        ) : (
+                          <span>No open alerts</span>
+                        )}
+                      </Link>
                     </div>
                   </CardContent>
                 </Card>

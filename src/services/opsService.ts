@@ -265,3 +265,84 @@ export async function getMyRoutes(): Promise<MyRoute[]> {
   if (error) throw error;
   return data || [];
 }
+
+export type AlertRuleMode = "off" | "shadow" | "live";
+
+export type OpsAlertRule = {
+  code: string;
+  name: string;
+  description: string;
+  mode: AlertRuleMode;
+  severity: string;
+  escalate_after_checks: number;
+  params: Record<string, any>;
+  updated_at: string;
+};
+
+export type OpsAlert = {
+  id: number;
+  rule_code: string;
+  rule_name: string;
+  is_shadow: boolean;
+  title: string;
+  details: Record<string, any>;
+  driver_id: number | null;
+  school_id: number | null;
+  trip_session_id: number | null;
+  owner_id: string | null;
+  owner_name: string | null;
+  assignee_id: string | null;
+  assignee_name: string | null;
+  level: 1 | 2 | 3;
+  status: "open" | "acknowledged" | "resolved";
+  checks_seen: number;
+  opened_at: string;
+  last_seen_at: string;
+  escalated_at: string | null;
+  acknowledged_at: string | null;
+  resolved_at: string | null;
+  resolution: string;
+};
+
+export type OpsAlertEvent = {
+  event: string;
+  level: number | null;
+  assignee_name: string | null;
+  note: string;
+  created_at: string;
+};
+
+export async function getAlerts(includeResolved = false, days = 7): Promise<OpsAlert[]> {
+  const { data, error } = await db.rpc("ops_list_alerts", { p_include_resolved: includeResolved, p_days: days });
+  if (error) throw error;
+  return data || [];
+}
+
+export async function getAlertHistory(alertId: number): Promise<OpsAlertEvent[]> {
+  const { data, error } = await db.rpc("ops_alert_history", { p_alert_id: alertId });
+  if (error) throw error;
+  return data || [];
+}
+
+export async function updateAlert(alertId: number, action: "acknowledge" | "resolve", note = ""): Promise<void> {
+  const { error } = await db.rpc("ops_update_alert", { p_alert_id: alertId, p_action: action, p_note: note });
+  if (error) throw error;
+}
+
+export async function getAlertRules(): Promise<OpsAlertRule[]> {
+  const { data, error } = await db.from("ops_alert_rules").select("*").order("code");
+  if (error) throw error;
+  return data || [];
+}
+
+export async function updateAlertRule(
+  code: string,
+  patch: Partial<Pick<OpsAlertRule, "mode" | "escalate_after_checks" | "params">>
+): Promise<void> {
+  const { data: auth } = await supabase.auth.getUser();
+  const { error } = await db
+    .from("ops_alert_rules")
+    .update({ ...patch, updated_at: new Date().toISOString(), updated_by: auth.user?.id ?? null })
+    .eq("code", code);
+  if (error) throw error;
+}

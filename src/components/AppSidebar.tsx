@@ -410,6 +410,12 @@ const navigationItems: NavItem[] = [
     icon: Route,
     roles: ['ops'],
   },
+  {
+    title: "Ops Alerts",
+    url: "/ops/alerts",
+    icon: Bell,
+    roles: ['ops', 'admin', 'master_admin'],
+  },
 
   // Moderator items
   {
@@ -519,6 +525,7 @@ const adminGroups: NavGroup[] = [
       "/routes",
       "/master-admin/geofences",
       "/master-admin/route-owners",
+      "/ops/alerts",
     ],
   },
   {
