@@ -49,7 +49,7 @@ export type OpsDelegation = {
 };
 
 export type RouteRow = {
-  schedule_id: number;
+  schedule_id: number | null;
   driver_id: number;
   driver_name: string;
   school_id: number;
@@ -57,6 +57,7 @@ export type RouteRow = {
   morning_start_time: string | null;
   evening_start_time: string | null;
   is_active: boolean;
+  student_count: number;
   owner_id: string | null;
   owner_since: string | null;
 };
@@ -108,33 +109,113 @@ export async function removeDelegation(id: number) {
   if (error) throw error;
 }
 
+// Reads every page of a query (Supabase returns at most 1000 rows per request).
+async function fetchAll(build: (from: number, to: number) => any): Promise<any[]> {
+  const size = 1000;
+  const rows: any[] = [];
+  for (let from = 0; ; from += size) {
+    const { data, error } = await build(from, from + size - 1);
+    if (error) throw error;
+    rows.push(...(data || []));
+    if (!data || data.length < size) return rows;
+  }
+}
+
+// A route is one driver at one school. It exists when the driver has students
+// on a confirmed monthly booking at that school, or has an auto-trip schedule there.
 export async function getRoutes(): Promise<RouteRow[]> {
-  const { data: schedules, error } = await db
-    .from("driver_trip_schedules")
-    .select("schedule_id, driver_id, school_id, morning_start_time, evening_start_time, is_active, drivers!inner(driver_id, name), schools!inner(school_id, name)")
-    .order("school_id");
-  if (error) throw error;
-  const { data: owners, error: ownerError } = await db
-    .from("route_ownership")
-    .select("driver_id, school_id, owner_id, effective_from")
-    .is("effective_to", null);
-  if (ownerError) throw ownerError;
-  const ownerBy = new Map<string, any>((owners || []).map((o: any) => [`${o.driver_id}:${o.school_id}`, o]));
-  return (schedules || []).map((s: any) => {
-    const owner = ownerBy.get(`${s.driver_id}:${s.school_id}`);
-    return {
-      schedule_id: s.schedule_id,
-      driver_id: s.driver_id,
-      driver_name: s.drivers?.name || `Driver ${s.driver_id}`,
-      school_id: s.school_id,
-      school_name: s.schools?.name || `School ${s.school_id}`,
-      morning_start_time: s.morning_start_time,
-      evening_start_time: s.evening_start_time,
-      is_active: s.is_active !== false,
-      owner_id: owner?.owner_id ?? null,
-      owner_since: owner?.effective_from ?? null,
-    };
-  });
+  const [bookings, schedules, owners] = await Promise.all([
+    fetchAll((from, to) =>
+      db
+        .from("bookings")
+        .select("booking_id, driver_id, morning_driver_id, evening_driver_id, school_id")
+        .eq("status", "confirmed")
+        .eq("booking_type", "monthly")
+        .order("booking_id")
+        .range(from, to)
+    ),
+    fetchAll((from, to) =>
+      db
+        .from("driver_trip_schedules")
+        .select("schedule_id, driver_id, school_id, morning_start_time, evening_start_time, is_active")
+        .order("schedule_id")
+        .range(from, to)
+    ),
+    fetchAll((from, to) =>
+      db
+        .from("route_ownership")
+        .select("id, driver_id, school_id, owner_id, effective_from")
+        .is("effective_to", null)
+        .order("id")
+        .range(from, to)
+    ),
+  ]);
+
+  type Acc = { driver_id: number; school_id: number; students: number; schedule: any | null };
+  const routes = new Map<string, Acc>();
+  const touch = (driverId: number | null, schoolId: number | null) => {
+    if (!driverId || !schoolId) return null;
+    const key = `${driverId}:${schoolId}`;
+    let r = routes.get(key);
+    if (!r) {
+      r = { driver_id: driverId, school_id: schoolId, students: 0, schedule: null };
+      routes.set(key, r);
+    }
+    return r;
+  };
+
+  for (const b of bookings) {
+    // A booking can have a different driver in the morning and the evening.
+    const drivers = new Set<number>(
+      [b.morning_driver_id ?? b.driver_id, b.evening_driver_id ?? b.driver_id].filter(Boolean)
+    );
+    drivers.forEach((d) => {
+      const r = touch(d, b.school_id);
+      if (r) r.students += 1;
+    });
+  }
+  for (const s of schedules) {
+    const r = touch(s.driver_id, s.school_id);
+    if (r && (!r.schedule || (s.is_active && !r.schedule.is_active))) r.schedule = s;
+  }
+
+  const driverIds = Array.from(new Set(Array.from(routes.values()).map((r) => r.driver_id)));
+  const schoolIds = Array.from(new Set(Array.from(routes.values()).map((r) => r.school_id)));
+  const names = async (table: string, idCol: string, ids: number[], extra = "") => {
+    const out = new Map<number, any>();
+    for (let i = 0; i < ids.length; i += 300) {
+      const { data, error } = await db.from(table).select(`${idCol}, name${extra}`).in(idCol, ids.slice(i, i + 300));
+      if (error) throw error;
+      (data || []).forEach((row: any) => out.set(row[idCol], row));
+    }
+    return out;
+  };
+  const [driverRows, schoolRows] = await Promise.all([
+    names("drivers", "driver_id", driverIds, ", deleted_at"),
+    names("schools", "school_id", schoolIds),
+  ]);
+
+  const ownerBy = new Map<string, any>(owners.map((o: any) => [`${o.driver_id}:${o.school_id}`, o]));
+  return Array.from(routes.values())
+    .filter((r) => !driverRows.get(r.driver_id)?.deleted_at)
+    .map((r) => {
+      const owner = ownerBy.get(`${r.driver_id}:${r.school_id}`);
+      return {
+        schedule_id: r.schedule?.schedule_id ?? null,
+        driver_id: r.driver_id,
+        driver_name: driverRows.get(r.driver_id)?.name || `Driver ${r.driver_id}`,
+        school_id: r.school_id,
+        school_name: schoolRows.get(r.school_id)?.name || `School ${r.school_id}`,
+        morning_start_time: r.schedule?.morning_start_time ?? null,
+        evening_start_time: r.schedule?.evening_start_time ?? null,
+        // Paused only when the route has no students and its schedule is switched off.
+        is_active: r.students > 0 || r.schedule?.is_active !== false,
+        student_count: r.students,
+        owner_id: owner?.owner_id ?? null,
+        owner_since: owner?.effective_from ?? null,
+      };
+    })
+    .sort((a, b) => a.school_name.localeCompare(b.school_name) || a.driver_name.localeCompare(b.driver_name));
 }
 
 export async function assignRouteOwners(routes: { driver_id: number; school_id: number }[], ownerId: string, note = "") {

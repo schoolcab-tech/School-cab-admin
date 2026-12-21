@@ -87,7 +87,7 @@ export default function RouteOwnersPage() {
         <div>
           <h1 className="text-2xl font-bold">Route Owners</h1>
           <p className="text-sm text-muted-foreground">
-            A route is one driver's trip schedule at one school. Each route has one owner from the ops team, who is responsible for its cab, driver, students and alerts.
+            A route is one driver at one school: every driver with students on a confirmed monthly booking there, or with an auto-trip schedule. Each route has one owner from the ops team, who is responsible for its cab, driver, students and alerts.
           </p>
         </div>
 
@@ -151,6 +151,7 @@ export default function RouteOwnersPage() {
                     <TableHead className="w-10"><Checkbox checked={allChecked} onCheckedChange={toggleAll} /></TableHead>
                     <TableHead>School</TableHead>
                     <TableHead>Driver</TableHead>
+                    <TableHead>Students</TableHead>
                     <TableHead>Morning / evening</TableHead>
                     <TableHead>Owner</TableHead>
                   </TableRow>
@@ -161,6 +162,7 @@ export default function RouteOwnersPage() {
                       <TableCell><Checkbox checked={selected.has(routeKey(r))} onCheckedChange={() => toggle(r)} /></TableCell>
                       <TableCell>{r.school_name}</TableCell>
                       <TableCell>{r.driver_name}{!r.is_active && <Badge variant="outline" className="ml-2">Paused</Badge>}</TableCell>
+                      <TableCell className="text-sm">{r.student_count}</TableCell>
                       <TableCell className="text-sm">{r.morning_start_time?.slice(0, 5) || "—"} / {r.evening_start_time?.slice(0, 5) || "—"}</TableCell>
                       <TableCell>
                         {r.owner_id ? (
