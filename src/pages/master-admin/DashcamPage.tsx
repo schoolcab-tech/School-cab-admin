@@ -67,7 +67,7 @@ function DashcamPlayer({ driverId, schoolId }: { driverId: number; schoolId: num
       <CardHeader className="pb-3">
         <CardTitle className="text-xl">Live camera</CardTitle>
         <p className="text-sm text-muted-foreground">
-          Front and cabin views from the dashcam. Playback starts on its own, muted. Press Listen for cabin audio.
+          Front and cabin views from the dashcam. Playback starts on its own, muted. Use the speaker icon on a camera for cabin audio.
         </p>
       </CardHeader>
       <CardContent className="p-0">
