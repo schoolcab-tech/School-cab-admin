@@ -1,5 +1,7 @@
 import { DashboardLayout } from "@/components/DashboardLayout";
 import { ExportButton } from "@/components/ExportButton";
+import { ParentCallingCsvImport } from "@/components/parent-calling/ParentCallingCsvImport";
+import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -52,7 +54,7 @@ import {
   type ParentCallingPaymentStatus,
 } from "@/services/parentCallingLeadsService";
 import { format } from "date-fns";
-import { Loader2, Trash2 } from "lucide-react";
+import { Loader2, Search, Trash2 } from "lucide-react";
 import { useMemo, useState } from "react";
 import { toast } from "sonner";
 
@@ -200,11 +202,28 @@ export default function ParentCallingLeadsPage() {
   const [leadTagFilter, setLeadTagFilter] = useState<string>("all");
   const [statusFilter, setStatusFilter] = useState<string>("all");
   const [paymentFilter, setPaymentFilter] = useState<string>("all");
+  const [search, setSearch] = useState("");
   const [selected, setSelected] = useState<ParentCallingCall | null>(null);
   const [detailLoading, setDetailLoading] = useState(false);
 
   const filtered = useMemo(() => {
+    // Search by name (parent or child), school, area, or any part of the phone number in
+    // any format: "98765 43", "+9198765", "098765".
+    const words = search.trim().toLowerCase().split(/\s+/).filter(Boolean);
+    const digits = search.replace(/\D/g, "").replace(/^(91|0)(?=\d{6,})/, "");
+    const matchesSearch = (call: ParentCallingCall) => {
+      if (!words.length) return true;
+      if (digits.length >= 3 && `${call.phone ?? ""}${call.whatsapp_number ?? ""}`.replace(/\D/g, "").includes(digits)) {
+        return true;
+      }
+      const text = [call.parent_name, call.child_name, call.school_name, call.pickup_area]
+        .filter(Boolean)
+        .join(" ")
+        .toLowerCase();
+      return words.every((word) => text.includes(word));
+    };
     return calls.filter((call) => {
+      if (!matchesSearch(call)) return false;
       const tagOk = tagFilter === "all" || call.outcome_tag === tagFilter;
       const leadTagOk = leadTagFilter === "all" || call.lead_tag === leadTagFilter;
       const statusOk = statusFilter === "all" || call.lead_status === statusFilter;
@@ -215,7 +234,7 @@ export default function ParentCallingLeadsPage() {
           : call.payment_status === paymentFilter);
       return tagOk && leadTagOk && statusOk && paymentOk;
     });
-  }, [calls, tagFilter, leadTagFilter, statusFilter, paymentFilter]);
+  }, [calls, search, tagFilter, leadTagFilter, statusFilter, paymentFilter]);
 
   const stats = useMemo(() => {
     return {
@@ -332,6 +351,8 @@ export default function ParentCallingLeadsPage() {
               Warm: call in 2–3 days. Human callback: within 24 hours. Do not call: drop the number.
             </p>
           </div>
+          <div className="flex flex-wrap items-center gap-3">
+          <ParentCallingCsvImport onApplied={() => refetch()} />
           <ExportButton
             headers={[
               "Received",
@@ -394,6 +415,7 @@ export default function ParentCallingLeadsPage() {
             filename={`parent-calling-${new Date().toISOString().split("T")[0]}`}
             disabled={filtered.length === 0}
           />
+          </div>
         </div>
 
         <div className="grid gap-4 md:grid-cols-4">
@@ -432,9 +454,18 @@ export default function ParentCallingLeadsPage() {
         </div>
 
         <Card>
-          <CardHeader className="flex flex-row items-center justify-between space-y-0">
+          <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-2 space-y-0">
             <CardTitle>Calls</CardTitle>
-            <div className="flex gap-2">
+            <div className="flex flex-wrap gap-2">
+              <div className="relative">
+                <Search className="absolute left-2.5 top-2.5 h-4 w-4 text-muted-foreground" />
+                <Input
+                  value={search}
+                  onChange={(e) => setSearch(e.target.value)}
+                  placeholder="Search name, phone, school…"
+                  className="w-[240px] pl-8"
+                />
+              </div>
               <Select value={leadTagFilter} onValueChange={setLeadTagFilter}>
                 <SelectTrigger className="w-[150px]">
                   <SelectValue placeholder="Hot / Warm" />
@@ -499,7 +530,9 @@ export default function ParentCallingLeadsPage() {
               </p>
             ) : filtered.length === 0 ? (
               <p className="text-center py-10 text-muted-foreground">
-                No calls yet. They appear here after Sarvam posts the campaign webhook.
+                {calls.length === 0
+                  ? "No calls yet. They appear here after Sarvam posts the campaign webhook."
+                  : "No calls match the search and filters."}
               </p>
             ) : (
               <Table>
