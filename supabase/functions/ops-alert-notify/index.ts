@@ -150,7 +150,20 @@ Deno.serve(async (req) => {
         prefix = ids.length ? ids.map((id) => `<@${id}>`).join(" ") + " " : "Management: ";
       }
 
-      const posted = await slack("chat.postMessage", { channel, text: prefix + describe(alert), unfurl_links: false });
+      let posted: Row;
+      try {
+        posted = await slack("chat.postMessage", { channel, text: prefix + describe(alert), unfurl_links: false });
+      } catch (dmError) {
+        // A DM that Slack refuses (for example the app's Messages tab is off) still reaches the channel.
+        if (channel === escalationChannel) throw dmError;
+        const name = esc(people.get(alert.assignee_id)?.name || "the owner");
+        posted = await slack("chat.postMessage", {
+          channel: escalationChannel,
+          text: `For <@${channel}> (${name}, DM failed). ` + describe(alert),
+          unfurl_links: false,
+        });
+        channel = escalationChannel;
+      }
       await admin
         .from("ops_alerts")
         .update({ notified_level: alert.level, slack_channel: posted.channel, slack_ts: posted.ts })
