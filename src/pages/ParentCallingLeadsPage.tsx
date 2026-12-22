@@ -1,5 +1,4 @@
 import { DashboardLayout } from "@/components/DashboardLayout";
-import { ExportButton } from "@/components/ExportButton";
 import { ParentCallingCsvImport } from "@/components/parent-calling/ParentCallingCsvImport";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
@@ -39,23 +38,28 @@ import {
 } from "@/components/ui/alert-dialog";
 import {
   useDeleteParentCallingCall,
-  useParentCallingCalls,
   useUpdateParentCallingFollowUp,
   useUpdateParentCallingLeadStatus,
   useUpdateParentCallingLeadTag,
   useUpdateParentCallingPaymentStatus,
 } from "@/hooks/useParentCallingLeads";
 import {
+  getAllFilteredParentCallingCalls,
   getParentCallingCallDetail,
+  getParentCallingCallPage,
+  getParentCallingStats,
+  isRealSearch,
   type ParentCallingCall,
+  type ParentCallingCallQuery,
   type ParentCallingFollowUp,
   type ParentCallingLeadStatus,
   type ParentCallingOutcome,
   type ParentCallingPaymentStatus,
 } from "@/services/parentCallingLeadsService";
 import { format } from "date-fns";
-import { Loader2, Search, Trash2 } from "lucide-react";
-import { useMemo, useState } from "react";
+import { Download, Loader2, Search, Trash2, X } from "lucide-react";
+import { downloadCSV } from "@/lib/csvExport";
+import { useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
 
 const TAG_LABELS: Record<string, string> = {
@@ -149,8 +153,14 @@ const PAYMENT_FILTERS: { value: string; label: string }[] = [
   { value: "paid", label: "Payment done" },
 ];
 
-const linkSent = (call: ParentCallingCall) =>
-  call.follow_up_status === "link_sent" || call.follow_up_status === "reminded";
+const ROWS_PER_PAGE = 50;
+
+const EXPORT_HEADERS = [
+  "Received", "Phone", "Parent", "Child", "Class", "School", "Pickup", "Fee quoted", "Call tag",
+  "Lead tag", "Lead status", "Follow-up", "Payment", "Payment reminders", "Callback", "Connected",
+  "Duration sec", "Lead score", "Link agreed", "Needs human", "Summary", "WhatsApp", "Direction",
+  "Current mode", "Main pain", "Attempt id", "Campaign id",
+];
 
 const OUTCOME_FILTERS: ParentCallingOutcome[] = [
   "hot_link_sent",
@@ -192,7 +202,6 @@ function Detail({ label, value }: { label: string; value: string }) {
 }
 
 export default function ParentCallingLeadsPage() {
-  const { data: calls = [], isLoading, error, refetch } = useParentCallingCalls();
   const updateFollowUp = useUpdateParentCallingFollowUp();
   const updateLeadStatus = useUpdateParentCallingLeadStatus();
   const updateLeadTag = useUpdateParentCallingLeadTag();
@@ -202,48 +211,138 @@ export default function ParentCallingLeadsPage() {
   const [leadTagFilter, setLeadTagFilter] = useState<string>("all");
   const [statusFilter, setStatusFilter] = useState<string>("all");
   const [paymentFilter, setPaymentFilter] = useState<string>("all");
+  // What is typed, and the search that was run (on Enter or the Search button only).
+  const [searchInput, setSearchInput] = useState("");
   const [search, setSearch] = useState("");
+  const [page, setPage] = useState(1);
+  const [reloadKey, setReloadKey] = useState(0);
   const [selected, setSelected] = useState<ParentCallingCall | null>(null);
   const [detailLoading, setDetailLoading] = useState(false);
+  const [exporting, setExporting] = useState(false);
 
-  const filtered = useMemo(() => {
-    // Search by name (parent or child), school, area, or any part of the phone number in
-    // any format: "98765 43", "+9198765", "098765".
-    const words = search.trim().toLowerCase().split(/\s+/).filter(Boolean);
-    const digits = search.replace(/\D/g, "").replace(/^(91|0)(?=\d{6,})/, "");
-    const matchesSearch = (call: ParentCallingCall) => {
-      if (!words.length) return true;
-      if (digits.length >= 3 && `${call.phone ?? ""}${call.whatsapp_number ?? ""}`.replace(/\D/g, "").includes(digits)) {
-        return true;
-      }
-      const text = [call.parent_name, call.child_name, call.school_name, call.pickup_area]
-        .filter(Boolean)
-        .join(" ")
-        .toLowerCase();
-      return words.every((word) => text.includes(word));
-    };
-    return calls.filter((call) => {
-      if (!matchesSearch(call)) return false;
-      const tagOk = tagFilter === "all" || call.outcome_tag === tagFilter;
-      const leadTagOk = leadTagFilter === "all" || call.lead_tag === leadTagFilter;
-      const statusOk = statusFilter === "all" || call.lead_status === statusFilter;
-      const paymentOk =
-        paymentFilter === "all" ||
-        (paymentFilter === "link_not_paid"
-          ? linkSent(call) && (call.payment_status === null || call.payment_status === "not_paid")
-          : call.payment_status === paymentFilter);
-      return tagOk && leadTagOk && statusOk && paymentOk;
-    });
-  }, [calls, search, tagFilter, leadTagFilter, statusFilter, paymentFilter]);
+  // One page of calls, loaded from the database when the page, a filter or the search
+  // changes, and never on other re-renders. A newer request cancels the older one.
+  const [rows, setRows] = useState<ParentCallingCall[]>([]);
+  const [total, setTotal] = useState(0);
+  const [isLoading, setIsLoading] = useState(true);
+  const [error, setError] = useState<Error | null>(null);
+  const [stats, setStats] = useState<{ total: number; connected: number; hot: number; toSend: number } | null>(null);
 
-  const stats = useMemo(() => {
-    return {
-      total: calls.length,
-      connected: calls.filter((call) => call.connectivity_status === "connected").length,
-      hot: calls.filter((call) => call.outcome_tag === "hot_link_sent").length,
-      toSend: calls.filter((call) => call.follow_up_status === "open" && call.outcome_tag === "hot_link_sent").length,
-    };
-  }, [calls]);
+  const query: ParentCallingCallQuery = useMemo(
+    () => ({ callTag: tagFilter, leadTag: leadTagFilter, leadStatus: statusFilter, payment: paymentFilter, search }),
+    [tagFilter, leadTagFilter, statusFilter, paymentFilter, search],
+  );
+
+  useEffect(() => {
+    const controller = new AbortController();
+    setIsLoading(true);
+    setError(null);
+    getParentCallingCallPage(query, page, ROWS_PER_PAGE, controller.signal)
+      .then((result) => {
+        if (controller.signal.aborted) return;
+        setRows(result.rows);
+        setTotal(result.total);
+      })
+      .catch((e) => {
+        if (controller.signal.aborted) return;
+        setError(e instanceof Error ? e : new Error(e?.message ?? String(e)));
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) setIsLoading(false);
+      });
+    return () => controller.abort();
+  }, [query, page, reloadKey]);
+
+  useEffect(() => {
+    getParentCallingStats().then(setStats).catch(() => setStats(null));
+  }, [reloadKey]);
+
+  const reload = () => setReloadKey((k) => k + 1);
+  const pageCount = Math.max(1, Math.ceil(total / ROWS_PER_PAGE));
+  const filtersOn =
+    !!search || tagFilter !== "all" || leadTagFilter !== "all" || statusFilter !== "all" || paymentFilter !== "all";
+
+  // Filters and search start again from page 1.
+  const changeFilter = (set: (v: string) => void) => (value: string) => {
+    set(value);
+    setPage(1);
+  };
+  const runSearch = () => {
+    const text = searchInput.trim();
+    if (text && !isRealSearch(text)) {
+      toast.error("Type at least 3 letters, or 4 digits of the phone number");
+      return;
+    }
+    if (text === search) return;
+    setSearch(text);
+    setPage(1);
+  };
+  const clearSearch = () => {
+    setSearchInput("");
+    if (search) {
+      setSearch("");
+      setPage(1);
+    }
+  };
+
+  // After an edit, change the rows on this page for the same lead instead of reloading.
+  // Mirrors what the update functions save (paid → follow-up Paid, and so on).
+  const patchLead = (leadId: string, patch: Partial<ParentCallingCall>) =>
+    setRows((current) =>
+      current.map((row) => {
+        if (row.lead_id !== leadId) return row;
+        const next = { ...row, ...patch };
+        if (patch.follow_up_status === "link_sent" && !row.link_sent_at) next.link_sent_at = new Date().toISOString();
+        if (patch.payment_status === "paid") next.follow_up_status = "converted";
+        if (patch.payment_status === "not_paid" && row.follow_up_status === "converted") next.follow_up_status = "link_sent";
+        return next;
+      }),
+    );
+
+  const exportCsv = async () => {
+    setExporting(true);
+    try {
+      const all = await getAllFilteredParentCallingCalls(query);
+      downloadCSV(
+        EXPORT_HEADERS,
+        all.map((call) => [
+          formatWhen(call.executed_at || call.created_at),
+          call.phone ?? "",
+          call.parent_name ?? "",
+          call.child_name ?? "",
+          call.child_class ?? "",
+          call.school_name ?? "",
+          call.pickup_area ?? "",
+          call.fee_quoted != null ? String(call.fee_quoted) : "",
+          call.outcome_tag ?? "",
+          call.lead_tag ?? "",
+          call.lead_status,
+          call.follow_up_status,
+          PAYMENT_LABELS[paymentValue(call.payment_status)],
+          String(call.payment_reminder_count ?? 0),
+          call.callback_time ?? "",
+          call.connectivity_status ?? "",
+          call.duration_sec != null ? String(call.duration_sec) : "",
+          call.lead_score != null ? String(call.lead_score) : "",
+          call.link_agreed ?? "",
+          call.needs_human ?? "",
+          call.call_summary ?? "",
+          call.whatsapp_number ?? "",
+          call.direction ?? "",
+          call.current_mode ?? "",
+          call.main_pain ?? "",
+          call.attempt_id ?? "",
+          call.campaign_id ?? "",
+        ]),
+        `parent-calling-${new Date().toISOString().split("T")[0]}`,
+      );
+      toast.success(`Exported ${all.length} calls`);
+    } catch (e) {
+      toast.error(`Export failed: ${e instanceof Error ? e.message : String(e)}`);
+    } finally {
+      setExporting(false);
+    }
+  };
 
   const handleFollowUp = async (
     leadId: string | null,
@@ -255,7 +354,7 @@ export default function ParentCallingLeadsPage() {
     }
     try {
       await updateFollowUp.mutateAsync({ id: leadId, followUpStatus });
-      await refetch();
+      patchLead(leadId, { follow_up_status: followUpStatus });
       toast.success("Follow-up updated");
     } catch {
       toast.error("Failed to update follow-up");
@@ -272,7 +371,7 @@ export default function ParentCallingLeadsPage() {
     }
     try {
       await updateLeadStatus.mutateAsync({ id: leadId, leadStatus });
-      await refetch();
+      patchLead(leadId, { lead_status: leadStatus });
       toast.success("Lead status updated");
     } catch {
       toast.error("Failed to update lead status");
@@ -286,7 +385,7 @@ export default function ParentCallingLeadsPage() {
     }
     try {
       await updateLeadTag.mutateAsync({ id: call.lead_id, leadTag });
-      await refetch();
+      patchLead(call.lead_id, { lead_tag: leadTag });
       const stopped = call.lead_status === "not_interested" || call.lead_status === "do_not_call";
       toast.success(
         leadTag === "hot_link_sent" && stopped
@@ -308,7 +407,7 @@ export default function ParentCallingLeadsPage() {
         id: leadId,
         paymentStatus: value as ParentCallingPaymentStatus,
       });
-      await refetch();
+      patchLead(leadId, { payment_status: value as ParentCallingPaymentStatus });
       toast.success("Payment updated");
     } catch {
       toast.error("Failed to update payment");
@@ -333,7 +432,8 @@ export default function ParentCallingLeadsPage() {
   const handleDelete = async (id: string) => {
     try {
       await deleteCall.mutateAsync(id);
-      await refetch();
+      setRows((current) => current.filter((row) => row.id !== id));
+      setTotal((n) => Math.max(0, n - 1));
       toast.success("Call removed");
     } catch {
       toast.error("Failed to remove call");
@@ -352,69 +452,11 @@ export default function ParentCallingLeadsPage() {
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-3">
-          <ParentCallingCsvImport onApplied={() => refetch()} />
-          <ExportButton
-            headers={[
-              "Received",
-              "Phone",
-              "Parent",
-              "Child",
-              "Class",
-              "School",
-              "Pickup",
-              "Fee quoted",
-              "Call tag",
-              "Lead tag",
-              "Lead status",
-              "Follow-up",
-              "Payment",
-              "Payment reminders",
-              "Callback",
-              "Connected",
-              "Duration sec",
-              "Lead score",
-              "Link agreed",
-              "Needs human",
-              "Summary",
-              "WhatsApp",
-              "Direction",
-              "Current mode",
-              "Main pain",
-              "Attempt id",
-              "Campaign id",
-            ]}
-            rows={filtered.map((call) => [
-              formatWhen(call.executed_at || call.created_at),
-              call.phone ?? "",
-              call.parent_name ?? "",
-              call.child_name ?? "",
-              call.child_class ?? "",
-              call.school_name ?? "",
-              call.pickup_area ?? "",
-              call.fee_quoted != null ? String(call.fee_quoted) : "",
-              call.outcome_tag ?? "",
-              call.lead_tag ?? "",
-              call.lead_status,
-              call.follow_up_status,
-              PAYMENT_LABELS[paymentValue(call.payment_status)],
-              String(call.payment_reminder_count ?? 0),
-              call.callback_time ?? "",
-              call.connectivity_status ?? "",
-              call.duration_sec != null ? String(call.duration_sec) : "",
-              call.lead_score != null ? String(call.lead_score) : "",
-              call.link_agreed ?? "",
-              call.needs_human ?? "",
-              call.call_summary ?? "",
-              call.whatsapp_number ?? "",
-              call.direction ?? "",
-              call.current_mode ?? "",
-              call.main_pain ?? "",
-              call.attempt_id ?? "",
-              call.campaign_id ?? "",
-            ])}
-            filename={`parent-calling-${new Date().toISOString().split("T")[0]}`}
-            disabled={filtered.length === 0}
-          />
+          <ParentCallingCsvImport onApplied={reload} />
+          <Button variant="outline" onClick={exportCsv} disabled={exporting || total === 0}>
+            {exporting ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Download className="mr-2 h-4 w-4" />}
+            Export CSV
+          </Button>
           </div>
         </div>
 
@@ -424,7 +466,7 @@ export default function ParentCallingLeadsPage() {
               <CardTitle className="text-sm font-medium">Calls</CardTitle>
             </CardHeader>
             <CardContent>
-              <div className="text-2xl font-bold">{isLoading ? "…" : stats.total}</div>
+              <div className="text-2xl font-bold">{stats ? stats.total : "…"}</div>
             </CardContent>
           </Card>
           <Card>
@@ -432,7 +474,7 @@ export default function ParentCallingLeadsPage() {
               <CardTitle className="text-sm font-medium">Connected</CardTitle>
             </CardHeader>
             <CardContent>
-              <div className="text-2xl font-bold">{isLoading ? "…" : stats.connected}</div>
+              <div className="text-2xl font-bold">{stats ? stats.connected : "…"}</div>
             </CardContent>
           </Card>
           <Card>
@@ -440,7 +482,7 @@ export default function ParentCallingLeadsPage() {
               <CardTitle className="text-sm font-medium">Hot — link agreed</CardTitle>
             </CardHeader>
             <CardContent>
-              <div className="text-2xl font-bold">{isLoading ? "…" : stats.hot}</div>
+              <div className="text-2xl font-bold">{stats ? stats.hot : "…"}</div>
             </CardContent>
           </Card>
           <Card>
@@ -448,7 +490,7 @@ export default function ParentCallingLeadsPage() {
               <CardTitle className="text-sm font-medium">Links still to send</CardTitle>
             </CardHeader>
             <CardContent>
-              <div className="text-2xl font-bold">{isLoading ? "…" : stats.toSend}</div>
+              <div className="text-2xl font-bold">{stats ? stats.toSend : "…"}</div>
             </CardContent>
           </Card>
         </div>
@@ -457,16 +499,37 @@ export default function ParentCallingLeadsPage() {
           <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-2 space-y-0">
             <CardTitle>Calls</CardTitle>
             <div className="flex flex-wrap gap-2">
-              <div className="relative">
-                <Search className="absolute left-2.5 top-2.5 h-4 w-4 text-muted-foreground" />
-                <Input
-                  value={search}
-                  onChange={(e) => setSearch(e.target.value)}
-                  placeholder="Search name, phone, school…"
-                  className="w-[240px] pl-8"
-                />
-              </div>
-              <Select value={leadTagFilter} onValueChange={setLeadTagFilter}>
+              <form
+                className="flex gap-1"
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  runSearch();
+                }}
+              >
+                <div className="relative">
+                  <Search className="absolute left-2.5 top-2.5 h-4 w-4 text-muted-foreground" />
+                  <Input
+                    value={searchInput}
+                    onChange={(e) => setSearchInput(e.target.value)}
+                    placeholder="Name, phone, school… then Enter"
+                    className="w-[250px] pl-8 pr-8"
+                  />
+                  {(searchInput || search) && (
+                    <button
+                      type="button"
+                      onClick={clearSearch}
+                      className="absolute right-2 top-2.5 text-muted-foreground hover:text-foreground"
+                      aria-label="Clear search"
+                    >
+                      <X className="h-4 w-4" />
+                    </button>
+                  )}
+                </div>
+                <Button type="submit" variant="secondary">
+                  Search
+                </Button>
+              </form>
+              <Select value={leadTagFilter} onValueChange={changeFilter(setLeadTagFilter)}>
                 <SelectTrigger className="w-[150px]">
                   <SelectValue placeholder="Hot / Warm" />
                 </SelectTrigger>
@@ -479,7 +542,7 @@ export default function ParentCallingLeadsPage() {
                   ))}
                 </SelectContent>
               </Select>
-              <Select value={paymentFilter} onValueChange={setPaymentFilter}>
+              <Select value={paymentFilter} onValueChange={changeFilter(setPaymentFilter)}>
                 <SelectTrigger className="w-[190px]">
                   <SelectValue placeholder="Payment" />
                 </SelectTrigger>
@@ -491,7 +554,7 @@ export default function ParentCallingLeadsPage() {
                   ))}
                 </SelectContent>
               </Select>
-              <Select value={statusFilter} onValueChange={setStatusFilter}>
+              <Select value={statusFilter} onValueChange={changeFilter(setStatusFilter)}>
                 <SelectTrigger className="w-[180px]">
                   <SelectValue placeholder="Lead status" />
                 </SelectTrigger>
@@ -504,7 +567,7 @@ export default function ParentCallingLeadsPage() {
                   ))}
                 </SelectContent>
               </Select>
-              <Select value={tagFilter} onValueChange={setTagFilter}>
+              <Select value={tagFilter} onValueChange={changeFilter(setTagFilter)}>
                 <SelectTrigger className="w-[220px]">
                   <SelectValue placeholder="Filter by tag" />
                 </SelectTrigger>
@@ -528,9 +591,9 @@ export default function ParentCallingLeadsPage() {
               <p className="text-center py-10 text-destructive">
                 Could not load calls. {error.message}
               </p>
-            ) : filtered.length === 0 ? (
+            ) : rows.length === 0 ? (
               <p className="text-center py-10 text-muted-foreground">
-                {calls.length === 0
+                {!filtersOn
                   ? "No calls yet. They appear here after Sarvam posts the campaign webhook."
                   : "No calls match the search and filters."}
               </p>
@@ -553,7 +616,7 @@ export default function ParentCallingLeadsPage() {
                   </TableRow>
                 </TableHeader>
                 <TableBody>
-                  {filtered.map((call) => (
+                  {rows.map((call) => (
                     <TableRow key={call.id}>
                       <TableCell className="text-sm text-muted-foreground whitespace-nowrap">
                         {formatWhen(call.executed_at || call.created_at)}
@@ -726,6 +789,37 @@ export default function ParentCallingLeadsPage() {
                   ))}
                 </TableBody>
               </Table>
+            )}
+            {!error && total > 0 && (
+              <div className="flex items-center justify-between pt-4 text-sm text-muted-foreground">
+                <span>
+                  Showing {(page - 1) * ROWS_PER_PAGE + 1}–{Math.min(page * ROWS_PER_PAGE, total)} of {total} calls
+                </span>
+                <div className="flex items-center gap-2">
+                  <Button variant="outline" size="sm" onClick={() => setPage(1)} disabled={page === 1}>
+                    First
+                  </Button>
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    onClick={() => setPage(page - 1)}
+                    disabled={page === 1}
+                  >
+                    Previous
+                  </Button>
+                  <span>
+                    Page {page} of {pageCount}
+                  </span>
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    onClick={() => setPage(page + 1)}
+                    disabled={page === pageCount}
+                  >
+                    Next
+                  </Button>
+                </div>
+              </div>
             )}
           </CardContent>
         </Card>

@@ -341,3 +341,112 @@ export async function softDeleteParentCallingCall(id: string): Promise<void> {
 
   if (error) throw error;
 }
+
+// ---- Paged loading (view parent_calling_call_list) ----------------------------------
+// The page loads 50 calls at a time; filters and search run in the database.
+
+export interface ParentCallingCallQuery {
+  callTag: string; // "all" or an outcome tag of the call
+  leadTag: string; // "all" or the lead's tag
+  leadStatus: string; // "all" or a lead status
+  payment: string; // "all" | "link_not_paid" | "pending" | "paid"
+  search: string; // applied search text ("" = none)
+}
+
+const CALL_LIST_VIEW_COLUMNS = `${CALL_LIST_COLUMNS}, lead_id, lead_tag, follow_up_status, lead_status, link_sent_at, payment_status, payment_marked_at, payment_marked_by, payment_reminder_count, last_payment_reminder_at, payment_reminder_snooze_until`;
+
+// A search worth running: 3+ characters, or 4+ digits of a phone number.
+export function isRealSearch(text: string): boolean {
+  const t = text.trim();
+  return t.replace(/\D/g, "").length >= 4 || t.replace(/[^\p{L}\p{N}]/gu, "").length >= 3;
+}
+
+function applyCallQuery(q: any, query: ParentCallingCallQuery): any {
+  let out = q;
+  if (query.callTag !== "all") out = out.eq("outcome_tag", query.callTag);
+  if (query.leadTag !== "all") out = out.eq("lead_tag", query.leadTag);
+  if (query.leadStatus !== "all") out = out.eq("lead_status", query.leadStatus);
+  if (query.payment === "link_not_paid") {
+    out = out.in("follow_up_status", ["link_sent", "reminded"]).eq("payment_open", true);
+  } else if (query.payment !== "all") {
+    out = out.eq("payment_status", query.payment);
+  }
+  const text = query.search.trim();
+  if (text) {
+    const digits = text.replace(/\D/g, "");
+    if (digits.length >= 4 && /^[\d\s+()-]+$/.test(text)) {
+      // Phone in any format: "98765 43", "+91 98765", "098765".
+      out = out.ilike("phone_digits", `%${digits.replace(/^0(?=\d{5,})/, "")}%`);
+    } else {
+      // Characters that would break the filter syntax are dropped.
+      const safe = text.replace(/[,()*%\\:"]/g, " ").replace(/\s+/g, " ").trim();
+      out = out.or(
+        ["parent_name", "child_name", "school_name", "pickup_area"]
+          .map((column) => `${column}.ilike.*${safe}*`)
+          .join(","),
+      );
+    }
+  }
+  return out;
+}
+
+export async function getParentCallingCallPage(
+  query: ParentCallingCallQuery,
+  page: number,
+  pageSize: number,
+  signal?: AbortSignal,
+): Promise<{ rows: ParentCallingCall[]; total: number }> {
+  let request = applyCallQuery(
+    (supabase as any).from("parent_calling_call_list").select(CALL_LIST_VIEW_COLUMNS, { count: "exact" }),
+    query,
+  )
+    .order("created_at", { ascending: false })
+    .order("id", { ascending: false })
+    .range((page - 1) * pageSize, page * pageSize - 1);
+  if (signal) request = request.abortSignal(signal);
+  const { data, error, count } = await request;
+  if (error) throw error;
+  return { rows: (data ?? []) as ParentCallingCall[], total: count ?? 0 };
+}
+
+// Every call matching the filters, 1,000 at a time (for the CSV export).
+export async function getAllFilteredParentCallingCalls(
+  query: ParentCallingCallQuery,
+): Promise<ParentCallingCall[]> {
+  const rows: ParentCallingCall[] = [];
+  for (let from = 0; ; from += PAGE_SIZE) {
+    const { data, error } = await applyCallQuery(
+      (supabase as any).from("parent_calling_call_list").select(CALL_LIST_VIEW_COLUMNS),
+      query,
+    )
+      .order("created_at", { ascending: false })
+      .order("id", { ascending: false })
+      .range(from, from + PAGE_SIZE - 1);
+    if (error) throw error;
+    rows.push(...((data ?? []) as ParentCallingCall[]));
+    if (!data || data.length < PAGE_SIZE) return rows;
+  }
+}
+
+// The four numbers at the top of the page, counted in the database.
+export async function getParentCallingStats(): Promise<{
+  total: number;
+  connected: number;
+  hot: number;
+  toSend: number;
+}> {
+  const count = async (build: (q: any) => any) => {
+    const { count: n, error } = await build(
+      (supabase as any).from("parent_calling_call_list").select("id", { count: "exact", head: true }),
+    );
+    if (error) throw error;
+    return n ?? 0;
+  };
+  const [total, connected, hot, toSend] = await Promise.all([
+    count((q) => q),
+    count((q) => q.eq("connectivity_status", "connected")),
+    count((q) => q.eq("outcome_tag", "hot_link_sent")),
+    count((q) => q.eq("outcome_tag", "hot_link_sent").eq("follow_up_status", "open")),
+  ]);
+  return { total, connected, hot, toSend };
+}
