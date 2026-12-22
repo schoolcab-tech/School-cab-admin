@@ -1,204 +1,137 @@
 import { useEffect, useState } from "react";
-import { MapContainer, Marker, Popup, TileLayer, useMap } from "react-leaflet";
-import L from "leaflet";
-import "leaflet/dist/leaflet.css";
+import { AlertTriangle, RefreshCw, Video, VideoOff } from "lucide-react";
 import { DashboardLayout } from "@/components/DashboardLayout";
+import { DashcamAlertsTab } from "@/components/dashcam/DashcamAlertsTab";
+import { DashcamCabList } from "@/components/dashcam/DashcamCabList";
+import { DashcamFilesTab } from "@/components/dashcam/DashcamFilesTab";
+import { DashcamLiveTab } from "@/components/dashcam/DashcamLiveTab";
+import { DashcamLocation, DashcamOverview } from "@/components/dashcam/DashcamOverview";
+import { StateMessage } from "@/components/dashcam/DashcamParts";
+import { DashcamPlaybackTab } from "@/components/dashcam/DashcamPlaybackTab";
+import { DashcamRecordingsTab } from "@/components/dashcam/DashcamRecordingsTab";
+import { sortCabs } from "@/components/dashcam/dashcamFormat";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { DashcamFrame } from "@/components/tracking/DashcamFrame";
+import { Card, CardContent } from "@/components/ui/card";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { useDashcamFleet } from "@/hooks/useDashcamFleet";
 import { useSimpleQuery } from "@/hooks/useSimpleQuery";
-import {
-  getVehicleDashcamPlayerUrl,
-  listDashcamCabs,
-} from "@/services/dashcamService";
-import { Loader2, RefreshCw, Video } from "lucide-react";
+import { getDashcamToday, type DashcamCab } from "@/services/dashcamService";
 
-function formatUpdated(iso: string) {
-  if (!iso) return "—";
-  const date = new Date(iso);
-  if (Number.isNaN(date.getTime())) return iso;
-  return date.toLocaleString("en-IN", {
-    timeZone: "Asia/Kolkata",
-    day: "2-digit",
-    month: "short",
-    hour: "2-digit",
-    minute: "2-digit",
-    second: "2-digit",
-  });
-}
-
-function dashcamIcon(heading: number) {
-  return new L.DivIcon({
-    className: "leaflet-custom-marker",
-    html: `<div style="width:36px;height:36px;display:flex;align-items:center;justify-content:center;transform:rotate(${heading}deg);">
-      <div style="width:0;height:0;border-left:8px solid transparent;border-right:8px solid transparent;border-bottom:18px solid #2563eb;filter:drop-shadow(0 1px 2px rgba(0,0,0,.45));"></div>
-    </div>`,
-    iconSize: [36, 36],
-    iconAnchor: [18, 18],
-    popupAnchor: [0, -16],
-  });
-}
-
-function FollowDashcam({ lat, lng }: { lat: number; lng: number }) {
-  const map = useMap();
-  useEffect(() => {
-    map.flyTo([lat, lng], Math.max(map.getZoom(), 15), { duration: 0.6 });
-  }, [map, lat, lng]);
-  return null;
-}
-
-function Stat({ label, value }: { label: string; value: string }) {
+function CabDetails({ cab, onCheckAgain }: { cab: DashcamCab; onCheckAgain: () => Promise<void> }) {
+  const today = useSimpleQuery(() => getDashcamToday(cab), [cab.driverId, cab.schoolId], { requestTimeout: 35000 });
   return (
-    <div className="rounded-lg border bg-muted/30 px-3 py-2">
-      <p className="text-xs text-muted-foreground">{label}</p>
-      <p className="text-sm font-medium">{value}</p>
+    <div className="min-w-0 space-y-6">
+      <DashcamOverview cab={cab} today={today} />
+      <Card>
+        <CardContent className="p-4 sm:p-6">
+          <Tabs defaultValue="live">
+            <div className="mb-4 overflow-x-auto">
+              <TabsList>
+                <TabsTrigger value="live">Live</TabsTrigger>
+                <TabsTrigger value="playback">Playback</TabsTrigger>
+                <TabsTrigger value="recordings">Saved clips</TabsTrigger>
+                <TabsTrigger value="files">On camera</TabsTrigger>
+                <TabsTrigger value="alerts">AI alerts</TabsTrigger>
+              </TabsList>
+            </div>
+            <TabsContent value="live">
+              <DashcamLiveTab cab={cab} onCheckAgain={onCheckAgain} />
+            </TabsContent>
+            <TabsContent value="playback">
+              <DashcamPlaybackTab cab={cab} />
+            </TabsContent>
+            <TabsContent value="recordings">
+              <DashcamRecordingsTab cab={cab} />
+            </TabsContent>
+            <TabsContent value="files">
+              <DashcamFilesTab cab={cab} />
+            </TabsContent>
+            <TabsContent value="alerts">
+              <DashcamAlertsTab cab={cab} />
+            </TabsContent>
+          </Tabs>
+        </CardContent>
+      </Card>
+      <DashcamLocation cab={cab} today={today} />
     </div>
   );
 }
 
-function DashcamPlayer({ driverId, schoolId }: { driverId: number; schoolId: number }) {
-  const { data: player, isLoading, error } = useSimpleQuery(
-    () => getVehicleDashcamPlayerUrl(driverId, schoolId),
-    [driverId, schoolId]
-  );
-
-  return (
-    <Card className="overflow-hidden">
-      <CardHeader className="pb-3">
-        <CardTitle className="text-xl">Live camera</CardTitle>
-        <p className="text-sm text-muted-foreground">
-          Front and cabin views from the dashcam. Playback starts on its own, muted. Use the speaker icon on a camera for cabin audio.
-        </p>
-      </CardHeader>
-      <CardContent className="p-0">
-        {error && (
-          <p className="px-6 pb-6 text-sm text-destructive">{error.message}</p>
-        )}
-        {isLoading && !player && (
-          <div className="flex h-[640px] items-center justify-center gap-2 bg-black text-white/70">
-            <Loader2 className="h-4 w-4 animate-spin" />
-            Opening camera…
-          </div>
-        )}
-        {player && (
-          <DashcamFrame
-            src={player.url}
-            title="Dashcam live stream"
-            className="h-[640px]"
-            audio={player.audio}
-          />
-        )}
-      </CardContent>
-    </Card>
-  );
-}
-
 export default function DashcamPage() {
-  const { data: cabs, isLoading, error, refetch } = useSimpleQuery(listDashcamCabs, [], {
-    refetchInterval: 10000,
-  });
+  const { fleet, error, refreshing, refresh } = useDashcamFleet();
   const [selectedId, setSelectedId] = useState<number | null>(null);
-  const selected = (cabs || []).find((cab) => cab.driverId === selectedId) || cabs?.[0] || null;
+  const cabs = fleet?.cabs ?? [];
+  const selected = cabs.find((cab) => cab.driverId === selectedId) ?? null;
+
+  // Pick the first cab once and keep it: the list re-sorts as cabs start and
+  // stop, and that must not switch the camera someone is watching.
+  useEffect(() => {
+    if (fleet && !selected) setSelectedId(sortCabs(fleet.cabs)[0]?.driverId ?? null);
+  }, [fleet, selected]);
+
+  const warning = error
+    ? `Could not refresh, so this may be out of date. ${error}`
+    : fleet?.statusError
+      ? `Live state is not available. ${fleet.statusError}`
+      : null;
 
   return (
     <DashboardLayout>
       <div className="space-y-6">
-        <div className="flex items-start justify-between gap-4">
+        <div className="flex flex-wrap items-start justify-between gap-4">
           <div>
-            <h1 className="text-3xl font-bold tracking-tight flex items-center gap-2">
+            <h1 className="flex items-center gap-2 text-3xl font-bold tracking-tight">
               <Video className="h-7 w-7" />
               Dashcam
             </h1>
-            <p className="text-muted-foreground">
-              Each cab uses the dashcam account saved on that vehicle. Position updates every 10 seconds.
-            </p>
+            <p className="text-muted-foreground">Live video, recordings and alerts from the cameras in your cabs.</p>
           </div>
-          <Button variant="outline" size="sm" onClick={() => refetch()} disabled={isLoading}>
-            <RefreshCw className={`h-4 w-4 mr-2 ${isLoading ? "animate-spin" : ""}`} />
+          <Button variant="outline" size="sm" onClick={() => void refresh()} disabled={refreshing}>
+            <RefreshCw className={`mr-2 h-4 w-4 ${refreshing ? "animate-spin" : ""}`} />
             Refresh
           </Button>
         </div>
 
-        {error && (
-          <Card>
-            <CardContent className="pt-6 text-sm text-destructive">{error.message}</CardContent>
-          </Card>
-        )}
-
-        {isLoading && !cabs && (
-          <div className="flex items-center gap-2 text-muted-foreground">
-            <Loader2 className="h-4 w-4 animate-spin" />
-            Loading dashcams…
+        {fleet && warning && (
+          <div className="flex gap-2 rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">
+            <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
+            <p>{warning}</p>
           </div>
         )}
 
-        {cabs && cabs.length === 0 && (
+        {!fleet && (
           <Card>
-            <CardContent className="pt-6 text-sm text-muted-foreground">No cab is set to a dashcam yet.</CardContent>
+            {error ? (
+              <StateMessage
+                icon={VideoOff}
+                title="The dashcams could not be loaded"
+                actions={
+                  <Button size="sm" onClick={() => void refresh()} disabled={refreshing}>
+                    Retry
+                  </Button>
+                }
+              >
+                {error}
+              </StateMessage>
+            ) : (
+              <StateMessage loading title="Loading dashcams…" />
+            )}
+          </Card>
+        )}
+
+        {fleet && cabs.length === 0 && (
+          <Card>
+            <StateMessage icon={VideoOff} title="No cab has a dashcam yet">
+              Open a vehicle, set its tracking to dashcam and enter the camera's IMEI. It then appears here.
+            </StateMessage>
           </Card>
         )}
 
         {selected && (
-          <>
-            <div className="flex flex-wrap gap-2">
-              {cabs?.map((cab) => (
-                <Button
-                  key={cab.driverId}
-                  type="button"
-                  size="sm"
-                  variant={cab.driverId === selected.driverId ? "default" : "outline"}
-                  onClick={() => setSelectedId(cab.driverId)}
-                >
-                  {cab.cabNumber}
-                </Button>
-              ))}
-            </div>
-            {selected.schoolId != null && (
-              <DashcamPlayer driverId={selected.driverId} schoolId={selected.schoolId} />
-            )}
-            {selected.lat != null && selected.lng != null && (
-              <div className="grid gap-4 lg:grid-cols-[minmax(0,1.6fr)_minmax(280px,1fr)]">
-                <Card className="overflow-hidden">
-                  <CardContent className="p-0">
-                    <MapContainer
-                      center={[selected.lat, selected.lng]}
-                      zoom={15}
-                      className="h-[520px] w-full"
-                      scrollWheelZoom
-                    >
-                      <TileLayer
-                        attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>'
-                        url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
-                      />
-                      <FollowDashcam lat={selected.lat} lng={selected.lng} />
-                      <Marker position={[selected.lat, selected.lng]} icon={dashcamIcon(selected.heading || 0)}>
-                        <Popup>
-                          <div className="space-y-1 text-sm">
-                            <p className="font-medium">{selected.cabNumber}</p>
-                            <p>{Math.round(selected.speed || 0)} km/h</p>
-                          </div>
-                        </Popup>
-                      </Marker>
-                    </MapContainer>
-                  </CardContent>
-                </Card>
-                <Card>
-                  <CardHeader className="pb-3">
-                    <CardTitle className="text-xl">{selected.name}</CardTitle>
-                    <p className="text-sm text-muted-foreground">
-                      {selected.cabNumber} · IMEI {selected.imei}
-                    </p>
-                  </CardHeader>
-                  <CardContent className="grid grid-cols-2 gap-2">
-                    <Stat label="Account" value={selected.provider === "traqcare-knavigo" ? "KNavigo" : "Traqcare"} />
-                    <Stat label="Speed" value={`${Math.round(selected.speed || 0)} km/h`} />
-                    <Stat label="Heading" value={`${Math.round(selected.heading || 0)}°`} />
-                    <Stat label="Updated" value={formatUpdated(selected.lastSeenAt || "")} />
-                  </CardContent>
-                </Card>
-              </div>
-            )}
-          </>
+          <div className="grid items-start gap-6 lg:grid-cols-[320px_minmax(0,1fr)]">
+            <DashcamCabList cabs={cabs} selectedId={selected.driverId} onSelect={setSelectedId} />
+            <CabDetails key={selected.driverId} cab={selected} onCheckAgain={refresh} />
+          </div>
         )}
       </div>
     </DashboardLayout>
