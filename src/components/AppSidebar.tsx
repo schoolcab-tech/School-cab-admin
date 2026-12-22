@@ -175,6 +175,12 @@ const navigationItems: NavItem[] = [
     roles: ['admin', 'master_admin'],
   },
   {
+    title: "Calling analytics",
+    url: "/parent-calling/analytics",
+    icon: BarChart3,
+    roles: ['admin', 'master_admin'],
+  },
+  {
     title: "Settings",
     url: "/settings",
     icon: Settings,
@@ -567,7 +573,7 @@ const adminGroups: NavGroup[] = [
   {
     title: "Growth",
     icon: Megaphone,
-    urls: ["/website-leads", "/parent-calling", "/notifications"],
+    urls: ["/website-leads", "/parent-calling", "/parent-calling/analytics", "/notifications"],
   },
   {
     title: "Reports",
@@ -609,7 +615,10 @@ export function AppSidebar() {
     // Exact match for most routes
     if (currentPath === path) return true;
     // For non-root paths, check if current path starts with the nav path
-    if (path !== "/" && path !== "/dashboard" && currentPath.startsWith(path)) return true;
+    // (unless a more specific nav item matches, e.g. /parent-calling/analytics vs /parent-calling)
+    if (path !== "/" && path !== "/dashboard" && currentPath.startsWith(path)) {
+      return currentPath === "/parent-calling/analytics" ? path === "/parent-calling/analytics" : true;
+    }
     return false;
   };
 
