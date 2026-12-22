@@ -75,6 +75,7 @@ import TripSchedulesPage, {
 import WebsiteLeadsPage from "./pages/WebsiteLeadsPage";
 import DriverHiringLeadsPage from "./pages/DriverHiringLeadsPage";
 import ParentCallingLeadsPage from "./pages/ParentCallingLeadsPage";
+import ParentCallingAnalyticsPage from "./pages/ParentCallingAnalyticsPage";
 
 // Master Admin Pages
 import AddCashPaymentPage from "./pages/master-admin/AddCashPaymentPage";
@@ -431,6 +432,14 @@ const AppRoutes = () => {
         element={
           <RoleBasedRoute allowedRoles={["master_admin", "admin"]}>
             <ParentCallingLeadsPage />
+          </RoleBasedRoute>
+        }
+      />
+      <Route
+        path="/parent-calling/analytics"
+        element={
+          <RoleBasedRoute allowedRoles={["master_admin", "admin"]}>
+            <ParentCallingAnalyticsPage />
           </RoleBasedRoute>
         }
       />

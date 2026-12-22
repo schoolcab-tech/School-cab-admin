@@ -1,4 +1,5 @@
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
+import { sendPaymentLink } from "../_shared/whatsapp.ts";
 
 // Called by Supabase Cron (job "parent-calling-dialer") every 15 minutes.
 // Between 08:00 and 22:00 IST it reads Sheet1 of the leads sheet, and for each
@@ -326,7 +327,36 @@ function paymentReminderOpening(parentName: string, _sentAt: Date | null): strin
 // retryBusy ({"retry_busy": true}): only parents whose reminder call today was busy, up to
 // PAYMENT_REMINDER_BUSY_TRIES calls in a day (default 3), at least 4 hours apart. A day's
 // retries use up one reminder, not several.
-async function paymentReminders(force: boolean, onlyPhone: string | null, retryBusy = false): Promise<Response> {
+// One-day campaign, one number at a time (force + only_phone): "send_link" WhatsApps the
+// payment link to a lead who never got it and marks it sent; "any_lead" lets a reminder go
+// to a lead who has the link but is not tagged hot. Do-not-call, not interested and paid
+// leads are still skipped.
+async function sendCampaignLink(phone: string): Promise<Response> {
+  const enc = encodeURIComponent(phone);
+  const [lead] = await db.get(
+    `parent_calling_leads?select=id,outcome_tag,lead_status,payment_status,follow_up_status,link_sent_at&deleted_at=is.null&phone=eq.${enc}&limit=1`,
+  );
+  const reason = !lead
+    ? "no_lead"
+    : lead.link_sent_at
+    ? "link_already_sent"
+    : lead.outcome_tag === "do_not_call" || ["do_not_call", "not_interested"].includes(lead.lead_status)
+    ? "dnc_or_not_interested"
+    : ["paid", "pending"].includes(lead.payment_status) || ["converted", "closed"].includes(lead.follow_up_status)
+    ? "paid_or_closed"
+    : null;
+  if (reason) return json({ ok: true, mode: "send_link", phone, sent: false, reason });
+  const send = await sendPaymentLink(phone.replace(/\D/g, ""));
+  if (send.sent) {
+    await db.send(`parent_calling_leads?id=eq.${lead.id}`, "PATCH", {
+      follow_up_status: "link_sent",
+      link_sent_at: new Date().toISOString(),
+    });
+  }
+  return json({ ok: true, mode: "send_link", phone, ...send });
+}
+
+async function paymentReminders(force: boolean, onlyPhone: string | null, retryBusy = false, anyLead = false): Promise<Response> {
   const enabled = env("PAYMENT_REMINDER_ENABLED").toLowerCase() === "true";
   if (!enabled && !(force && onlyPhone)) {
     return json({ ok: true, mode: "payment_reminder", skipped: "PAYMENT_REMINDER_ENABLED is not true", at: istString() });
@@ -383,8 +413,8 @@ async function paymentReminders(force: boolean, onlyPhone: string | null, retryB
     const skip = (reason: string) => results.push({ phone: l.phone, status: reason });
     if (!phone) { skip("skipped_invalid_phone"); continue; }
     if (calledThisRun.has(phone)) { skip("skipped_called_this_run"); continue; }
-    if (l.outcome_tag !== "hot_link_sent" && !hotPhones.has(l.phone)) { skip("skipped_not_hot"); continue; }
-    if (["do_not_call", "invalid"].includes(l.outcome_tag) || ["do_not_call", "not_interested"].includes(l.lead_status)) {
+    if (!anyLead && l.outcome_tag !== "hot_link_sent" && !hotPhones.has(l.phone)) { skip("skipped_not_hot"); continue; }
+    if (l.outcome_tag === "do_not_call" || (!anyLead && l.outcome_tag === "invalid") || ["do_not_call", "not_interested"].includes(l.lead_status)) {
       skip("skipped_dnc_or_not_interested");
       continue;
     }
@@ -446,7 +476,15 @@ async function paymentReminders(force: boolean, onlyPhone: string | null, retryB
       { last_payment_reminder_at: now.toISOString(), payment_reminder_count: (l.payment_reminder_count ?? 0) + (retryBusy ? 0 : 1) },
       "return=representation",
     );
-    if (!claimed?.length) { skip("skipped_claimed_by_other_run"); continue; }
+    if (!claimed?.length) {
+      // The update can save and still return no row, because it changes the column it
+      // filters on. Our own stamp on the lead means the claim is ours.
+      const [row] = await db.get(`parent_calling_leads?select=last_payment_reminder_at&id=eq.${l.id}`);
+      if (!row?.last_payment_reminder_at || Date.parse(row.last_payment_reminder_at) !== now.getTime()) {
+        skip("skipped_claimed_by_other_run");
+        continue;
+      }
+    }
 
     calls++;
     calledThisRun.add(phone);
@@ -516,7 +554,14 @@ async function handle(req: Request): Promise<Response> {
   const force = reqBody?.force === true;
   const onlyPhone = typeof reqBody?.only_phone === "string" ? normalizePhone(reqBody.only_phone) : null;
   if (reqBody?.only_phone && !onlyPhone) return json({ error: "only_phone is not a valid Indian mobile number" }, 400);
-  if (reqBody?.mode === "payment_reminder") return await paymentReminders(force, onlyPhone, reqBody?.retry_busy === true);
+  if (reqBody?.mode === "send_link") {
+    if (!force || !onlyPhone) return json({ error: "send_link needs force and only_phone" }, 400);
+    return await sendCampaignLink(onlyPhone);
+  }
+  if (reqBody?.mode === "payment_reminder") {
+    const anyLead = force && !!onlyPhone && reqBody?.any_lead === true;
+    return await paymentReminders(force, onlyPhone, reqBody?.retry_busy === true, anyLead);
+  }
   if (!force && !inCallingWindow()) {
     return json({ ok: true, skipped: "outside 08:00–22:00 IST", at: istString() });
   }
