@@ -23,9 +23,7 @@ serve(async (req) => {
   const supabaseUrl = Deno.env.get("SUPABASE_URL")!;
   const anonKey = Deno.env.get("SUPABASE_ANON_KEY")!;
   const serviceKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
-  const fallbackToken = Deno.env.get("TRAQCARE_ACCESS_TOKEN");
   const fallbackApiKey = Deno.env.get("TRAQCARE_API_KEY");
-  const fallbackBase = (Deno.env.get("TRAQCARE_BASE_URL") || "https://a1.traqcare.com/v2.12").replace(/\/$/, "");
 
   const jwt = req.headers.get("Authorization")?.replace(/^Bearer\s+/i, "").trim();
   if (!jwt) return jsonResponse({ error: "Sign in required" }, 401);
@@ -150,41 +148,58 @@ serve(async (req) => {
   // Staff always get audio; parents only on cabs where the admin turned it on.
   const audio = isStaff || (!vehicleError && vehicle?.parent_dashcam_audio === true);
 
-  // Preferred: a player session from the TraqCare API. The token in it is for
-  // this cab only and expires, so it is safe to hand to a parent's phone.
-  if (apiKey) {
-    const sessionUrl = await playerSessionUrl(slug, apiKey, imei);
-    if (sessionUrl) return jsonResponse({ url: sessionUrl, audio });
+  // A player session from the TraqCare API. The token in it is for this cab only
+  // and expires, so it is safe to hand to a parent's phone.
+  const session: PlayerSession = apiKey
+    ? await openPlayerSession(slug, apiKey, imei)
+    : { status: 503, error: `No API key is saved for the "${slug}" dashcam account, so its cameras cannot be opened` };
+  if ("url" in session) return jsonResponse({ url: session.url, audio });
+
+  // Accounts other than the main one (today: traqcare-knavigo) keep the older
+  // behaviour: fall back to the account-wide video token.
+  if (slug !== MAIN_ACCOUNT) {
+    const token = playerConfig?.video_token;
+    if (!token) return jsonResponse({ error: "Video token is not stored for this dashcam account" }, 503);
+    const playerBase = (playerConfig.player_base_url || "https://video.traqcare.com/").replace(/\/$/, "");
+    const playerUrl = `${playerBase}/?${new URLSearchParams({
+      token,
+      deviceId: imei,
+      layout: "2",
+      autoPlay: "true",
+      wsUrl: playerConfig.ws_url || "wss://ws.traqcare.com",
+      apiUrl: (playerConfig.gps_base_url || "https://a1.traqcare.com/v2.12").replace(/\/$/, ""),
+    }).toString()}`;
+    return jsonResponse({ url: playerUrl, audio });
   }
 
-  // Fallback while the API key is not set up: the account-wide video token.
-  const token = playerConfig?.video_token || (slug === "traqcare" ? fallbackToken : null);
-  const base = (playerConfig?.gps_base_url || fallbackBase).replace(/\/$/, "");
-  const playerBase = (playerConfig?.player_base_url || "https://video.traqcare.com/").replace(/\/$/, "");
-  const wsUrl = playerConfig?.ws_url || "wss://ws.traqcare.com";
-  if (!token) {
-    return jsonResponse({ error: "Video token is not stored for this dashcam account" }, 503);
-  }
-
-  const playerUrl = `${playerBase}/?${new URLSearchParams({
-    token,
-    deviceId: imei,
-    layout: "2",
-    autoPlay: "true",
-    wsUrl,
-    apiUrl: base,
-  }).toString()}`;
-  return jsonResponse({ url: playerUrl, audio });
+  // Account and IMEI problems are for staff to fix; parents get a plain message.
+  return jsonResponse({ error: isStaff ? session.error : PARENT_ERROR }, session.status);
 });
 
 const TRAQCARE_API = "https://api.traqcare.com";
 const SESSION_MINUTES = 120;
+const SESSION_TIMEOUT_MS = 10 * 1000;
+const MAIN_ACCOUNT = "traqcare";
+const PARENT_ERROR = "The live camera is not available right now. Please try again in a few minutes.";
+
+type PlayerSession = { url: string } | { status: number; error: string };
+
+/** The same wording as traqcareErrorMessage in api/traqcare/vehicle-player.js. */
+function traqcareErrorMessage(status: number) {
+  if (status === 400) return "TraqCare did not accept the request. Check the camera's IMEI in the vehicle form.";
+  if (status === 401) return "The dashcam account's API key is invalid or has expired. Ask TraqCare for a new key.";
+  if (status === 403) return "The dashcam account's API key does not have video access. Ask TraqCare for a client-level key.";
+  if (status === 404) return "This camera is not on the TraqCare account. Check the IMEI in the vehicle form.";
+  if (status === 408) return "The camera is not answering. It is offline or the engine is off. Try again when the cab is running.";
+  if (status === 429) return "Too many requests to TraqCare. Wait a minute and try again.";
+  return "TraqCare is not responding. Try again in a minute.";
+}
 
 /**
  * Opens a new player session on every call. Links are never reused: a shared
  * one could be expired or already dead for the next viewer.
  */
-async function playerSessionUrl(slug: string, apiKey: string, imei: string): Promise<string | null> {
+async function openPlayerSession(slug: string, apiKey: string, imei: string): Promise<PlayerSession> {
   try {
     const response = await fetch(
       `${TRAQCARE_API}/tracking/video/player-session?key=${encodeURIComponent(apiKey)}`,
@@ -192,18 +207,18 @@ async function playerSessionUrl(slug: string, apiKey: string, imei: string): Pro
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ imei, mode: "live", layout: 2, autoPlay: true, expiresIn: SESSION_MINUTES }),
+        signal: AbortSignal.timeout(SESSION_TIMEOUT_MS),
       },
     );
     if (!response.ok) {
       console.error(`player-session failed for ${slug}: ${response.status}`);
-      return null;
+      return { status: response.status, error: traqcareErrorMessage(response.status) };
     }
     const body = await response.json();
-    if (typeof body?.playerUrl !== "string") return null;
-    return body.playerUrl;
+    if (typeof body?.playerUrl === "string") return { url: body.playerUrl };
   } catch (error) {
     // Name only: a fetch error can carry the URL, and the URL carries the key.
     console.error("player-session error", error instanceof Error ? error.name : "unknown");
-    return null;
   }
+  return { status: 502, error: traqcareErrorMessage(502) };
 }

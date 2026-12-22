@@ -2,6 +2,9 @@ import type { DashcamCab, DashcamFile, DashcamStatus, TimeRange } from "@/servic
 
 const IST = "Asia/Kolkata";
 
+export const NOT_CONNECTED =
+  "The camera is not connected to TraqCare right now. The engine may be off or the mobile signal weak.";
+
 export function formatDateTime(iso: string | null | undefined) {
   const date = iso ? new Date(iso) : null;
   if (!date || Number.isNaN(date.getTime())) return "Unknown time";

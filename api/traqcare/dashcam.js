@@ -32,7 +32,10 @@ export default async function handler(req, res) {
 const MINUTE = 60 * 1000;
 const HOUR = 60 * MINUTE;
 const DAY = 24 * HOUR;
-const ONLINE_WITHIN_MS = 5 * MINUTE;
+// A connected camera sends at least a heartbeat a minute. After 90 seconds of
+// silence TraqCare answers video requests with "Device not logged in". The
+// location sync uses the same limit.
+const ONLINE_WITHIN_MS = 90 * 1000;
 const ENGINE_WINDOW_MS = 3 * MINUTE;
 const CALL_TIMEOUT_MS = 10 * 1000;
 const FILES_TIMEOUT_MS = 25 * 1000;
