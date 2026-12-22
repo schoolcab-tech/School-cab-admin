@@ -9,7 +9,8 @@ const corsHeaders = {
 function jsonResponse(body: unknown, status = 200) {
   return new Response(JSON.stringify(body), {
     status,
-    headers: { ...corsHeaders, "Content-Type": "application/json" },
+    // Answers hold a personal, expiring player link: nothing may keep a copy.
+    headers: { ...corsHeaders, "Content-Type": "application/json", "Cache-Control": "no-store" },
   });
 }
 
@@ -178,16 +179,12 @@ serve(async (req) => {
 
 const TRAQCARE_API = "https://api.traqcare.com";
 const SESSION_MINUTES = 120;
-// Sessions last 2 hours and are reused while at least 1 hour is left, so every
-// viewer gets an hour or more, and a bus full of parents opening the camera
-// stays well under the limit of 120 sessions a minute.
-const REUSE_MARGIN_MS = 60 * 60 * 1000;
-const sessionCache = new Map<string, { url: string; expiresAt: number }>();
 
+/**
+ * Opens a new player session on every call. Links are never reused: a shared
+ * one could be expired or already dead for the next viewer.
+ */
 async function playerSessionUrl(slug: string, apiKey: string, imei: string): Promise<string | null> {
-  const cacheKey = `${slug}:${imei}`;
-  const cached = sessionCache.get(cacheKey);
-  if (cached && cached.expiresAt - REUSE_MARGIN_MS > Date.now()) return cached.url;
   try {
     const response = await fetch(
       `${TRAQCARE_API}/tracking/video/player-session?key=${encodeURIComponent(apiKey)}`,
@@ -203,11 +200,10 @@ async function playerSessionUrl(slug: string, apiKey: string, imei: string): Pro
     }
     const body = await response.json();
     if (typeof body?.playerUrl !== "string") return null;
-    const expiresAt = Date.parse(body.expiresAt) || Date.now() + SESSION_MINUTES * 60 * 1000;
-    sessionCache.set(cacheKey, { url: body.playerUrl, expiresAt });
     return body.playerUrl;
   } catch (error) {
-    console.error("player-session error", error);
+    // Name only: a fetch error can carry the URL, and the URL carries the key.
+    console.error("player-session error", error instanceof Error ? error.name : "unknown");
     return null;
   }
 }

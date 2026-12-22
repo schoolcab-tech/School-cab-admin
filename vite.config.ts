@@ -5,10 +5,29 @@ import { componentTagger } from "lovable-tagger";
 import { dashcamPlayerPayload } from "./api/traqcare/player.js";
 import { vehiclePlayerPayload } from "./api/traqcare/vehicle-player.js";
 import { dashcamLivePayload } from "./api/traqcare/live.js";
+import { dashcamPayload } from "./api/traqcare/dashcam.js";
 
 function traqcareLivePlugin(env: Record<string, string>): Plugin {
   const handler: Connect.NextHandleFunction = async (req, res, next) => {
     const requestUrl = req.url ?? "";
+    if (requestUrl.startsWith("/api/traqcare/")) res.setHeader("Cache-Control", "no-store");
+    if (requestUrl.startsWith("/api/traqcare/dashcam")) {
+      const chunks: Buffer[] = [];
+      for await (const chunk of req) chunks.push(chunk as Buffer);
+      const result = await dashcamPayload({
+        method: req.method,
+        query: Object.fromEntries(new URL(requestUrl, "http://localhost").searchParams),
+        body: Buffer.concat(chunks).toString("utf8"),
+        authorization: req.headers.authorization || "",
+        apiKey: env.TRAQCARE_API_KEY,
+        serviceKey: env.SUPABASE_SERVICE_ROLE_KEY,
+      });
+      res.statusCode = result.status;
+      res.setHeader("Content-Type", "application/json");
+      res.end(JSON.stringify(result.body));
+      return;
+    }
+
     if (requestUrl.startsWith("/api/traqcare/vehicle-player")) {
       if (req.method !== "GET") {
         res.statusCode = 405;

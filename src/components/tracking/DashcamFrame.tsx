@@ -19,7 +19,9 @@ type DashcamFrameProps = {
  */
 export function DashcamFrame({ src, title, className, audio: _audio = false }: DashcamFrameProps) {
   return (
+    // Keyed by link, so a new link always loads a new player.
     <iframe
+      key={src}
       src={src}
       title={title}
       className={cn("w-full border-0 bg-black", className)}

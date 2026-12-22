@@ -3,6 +3,8 @@ const SUPABASE_ANON_KEY =
   "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Ind1c2VraWxtZWJmYmlrd3NwaWljIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NDk5NzA2MDIsImV4cCI6MjA2NTU0NjYwMn0.o12XMiCC7hASm5NiZ6jiqNAyfPa7YGcQvcGeN5aBBi4";
 
 export default async function handler(req, res) {
+  // The answer holds a personal, expiring player link: no browser or CDN may keep it.
+  res.setHeader("Cache-Control", "no-store");
   if (req.method !== "GET") {
     res.status(405).json({ error: "Method not allowed" });
     return;
@@ -90,13 +92,23 @@ export async function vehiclePlayerPayload({
     // Staff always get audio; parents only on cabs where the admin turned it on.
     const audio = isStaff || vehicles[0]?.parent_dashcam_audio === true;
     const sessionKey = playerConfig?.api_key || (slug === "traqcare" ? apiKey : null);
+    let sessionError = null;
     if (sessionKey) {
-      const sessionUrl = await playerSessionUrl(slug, sessionKey, device.dashcam_imei);
-      if (sessionUrl) return { status: 200, body: { url: sessionUrl, audio } };
+      const session = await playerSession(sessionKey, {
+        imei: device.dashcam_imei,
+        mode: "live",
+        layout: 2,
+        autoPlay: true,
+      });
+      if (session.url) return { status: 200, body: { url: session.url, expiresAt: session.expiresAt, audio } };
+      sessionError = { status: session.status, body: { error: session.error } };
+      // The camera itself is the problem, so the fallback would only show a black frame.
+      if ([400, 404, 408].includes(session.status)) return sessionError;
     }
-    // Fallback while the API key is not set up: the account-wide video token.
+    // Fallback when there is no API key or it cannot open a session: the account-wide video token.
     const videoToken = playerConfig?.video_token || (slug === "traqcare" ? token : null);
     if (!videoToken) {
+      if (sessionError) return sessionError;
       return { status: 503, body: { error: "Video token is not stored for this dashcam account" } };
     }
     const apiUrl = (playerConfig?.gps_base_url || base).replace(/\/$/, "");
@@ -109,13 +121,13 @@ export async function vehiclePlayerPayload({
       wsUrl: playerConfig?.ws_url || "wss://ws.traqcare.com",
       apiUrl,
     }).toString()}`;
-    return { status: 200, body: { url, audio } };
+    return { status: 200, body: { url, expiresAt: null, audio } };
   } catch {
     return { status: 502, body: { error: "Could not open the dashcam player" } };
   }
 }
 
-async function getUser(jwt) {
+export async function getUser(jwt) {
   const response = await fetch(`${SUPABASE_URL}/auth/v1/user`, {
     headers: { Authorization: `Bearer ${jwt}`, apikey: SUPABASE_ANON_KEY },
   });
@@ -126,7 +138,7 @@ async function getUser(jwt) {
 }
 
 /** Returns "staff", "parent", or null when the caller may not watch. */
-async function callerCanWatch({ key, userJwt, userId, schoolId, studentId, driverId }) {
+export async function callerCanWatch({ key, userJwt, userId, schoolId, studentId, driverId }) {
   const roles = await restGet(
     key,
     `user_roles?select=role&user_id=eq.${userId}`,
@@ -185,7 +197,7 @@ async function callerCanWatch({ key, userJwt, userId, schoolId, studentId, drive
   return isParent ? "parent" : null;
 }
 
-async function playerConfigFor(serviceKey, slug) {
+export async function playerConfigFor(serviceKey, slug) {
   const response = await fetch(`${SUPABASE_URL}/rest/v1/rpc/tracking_player_config`, {
     method: "POST",
     headers: {
@@ -199,7 +211,7 @@ async function playerConfigFor(serviceKey, slug) {
   return response.json();
 }
 
-async function restGet(key, path, userJwt) {
+export async function restGet(key, path, userJwt) {
   const headers = {
     apikey: userJwt ? SUPABASE_ANON_KEY : key,
     Authorization: `Bearer ${userJwt || key}`,
@@ -209,38 +221,49 @@ async function restGet(key, path, userJwt) {
   return response.json();
 }
 
-const TRAQCARE_API = "https://api.traqcare.com";
+export const TRAQCARE_API = "https://api.traqcare.com";
 const SESSION_MINUTES = 120;
-// Sessions last 2 hours and are reused while at least 1 hour is left, so every
-// viewer gets an hour or more, well under the limit of 120 sessions a minute.
-const REUSE_MARGIN_MS = 60 * 60 * 1000;
-const sessionCache = new Map();
+const SESSION_TIMEOUT_MS = 10 * 1000;
 
-/** Opens a per-cab player session. Its token covers this cab only and expires. */
-export async function playerSessionUrl(slug, apiKey, imei) {
-  const cacheKey = `${slug}:${imei}`;
-  const cached = sessionCache.get(cacheKey);
-  if (cached && cached.expiresAt - REUSE_MARGIN_MS > Date.now()) return cached.url;
+/** What an admin should read for each way a TraqCare call can fail. */
+export function traqcareErrorMessage(status) {
+  if (status === 400) return "TraqCare did not accept the request. Check the camera's IMEI in the vehicle form.";
+  if (status === 401) return "The dashcam account's API key is invalid or has expired. Ask TraqCare for a new key.";
+  if (status === 403) return "The dashcam account's API key does not have video access. Ask TraqCare for a client-level key.";
+  if (status === 404) return "This camera is not on the TraqCare account. Check the IMEI in the vehicle form.";
+  if (status === 408) return "The camera is not answering. It is offline or the engine is off. Try again when the cab is running.";
+  if (status === 429) return "Too many requests to TraqCare. Wait a minute and try again.";
+  if (status === 502) return "The camera answered but did not send what we asked for. Try again in a minute.";
+  return "TraqCare is not responding. Try again in a minute.";
+}
+
+/**
+ * Opens a new player session. Its token covers this one camera and expires.
+ * Sessions are never reused: a shared link could be expired or already dead for
+ * the next viewer. Returns { url, expiresAt } or { url: null, status, error }.
+ */
+export async function playerSession(apiKey, request) {
   try {
     const response = await fetch(
       `${TRAQCARE_API}/tracking/video/player-session?key=${encodeURIComponent(apiKey)}`,
       {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ imei, mode: "live", layout: 2, autoPlay: true, expiresIn: SESSION_MINUTES }),
+        body: JSON.stringify({ ...request, expiresIn: SESSION_MINUTES }),
+        signal: AbortSignal.timeout(SESSION_TIMEOUT_MS),
       }
     );
     if (!response.ok) {
-      console.error(`player-session failed for ${slug}: ${response.status}`);
-      return null;
+      console.error(`player-session failed: ${response.status}`);
+      return { url: null, status: response.status, error: traqcareErrorMessage(response.status) };
     }
     const body = await response.json();
-    if (typeof body?.playerUrl !== "string") return null;
-    const expiresAt = Date.parse(body.expiresAt) || Date.now() + SESSION_MINUTES * 60 * 1000;
-    sessionCache.set(cacheKey, { url: body.playerUrl, expiresAt });
-    return body.playerUrl;
+    if (typeof body?.playerUrl === "string") {
+      return { url: body.playerUrl, expiresAt: body.expiresAt || null };
+    }
   } catch (error) {
-    console.error("player-session error", error);
-    return null;
+    // Not the error itself: it can carry the URL, and the URL carries the key.
+    console.error(`player-session ${error?.name === "TimeoutError" ? "timed out" : "unreachable"}`);
   }
+  return { url: null, status: 502, error: traqcareErrorMessage(503) };
 }
