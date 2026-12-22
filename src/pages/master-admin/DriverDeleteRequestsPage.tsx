@@ -1,4 +1,5 @@
 import { DashboardLayout } from "@/components/DashboardLayout";
+import { PageTitle } from "@/components/layout/PageTitle";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -122,13 +123,11 @@ function Content() {
   return (
     <div className="space-y-6">
       <div>
-        <h1 className="text-3xl font-bold tracking-tight">
-          Driver Delete Requests
-        </h1>
-        <p className="text-muted-foreground">
-          Review deletion requests from school admins. Approving deletes the
-          driver.
-        </p>
+        <PageTitle
+          help="Review deletion requests from school admins. Approving deletes the driver."
+        >
+          Driver delete requests
+        </PageTitle>
       </div>
 
       <div className="grid gap-4 md:grid-cols-4">
@@ -407,14 +406,14 @@ function RequestsTable({
 function StatusBadge({ status }: { status: string }) {
   if (status === "pending") {
     return (
-      <Badge className="bg-amber-100 text-amber-800 hover:bg-amber-100">
+      <Badge variant="warning">
         Pending
       </Badge>
     );
   }
   if (status === "approved") {
     return (
-      <Badge className="bg-green-100 text-green-800 hover:bg-green-100">
+      <Badge variant="success">
         Approved
       </Badge>
     );

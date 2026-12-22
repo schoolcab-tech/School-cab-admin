@@ -1,4 +1,5 @@
 import { DashboardLayout } from "@/components/DashboardLayout";
+import { PageTitle } from "@/components/layout/PageTitle";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -545,10 +546,11 @@ export default function ChargingPointsPage() {
       <div className="space-y-6">
         <div className="flex flex-col gap-4 md:flex-row md:items-center md:justify-between">
           <div>
-            <h1 className="text-3xl font-bold tracking-tight">Charging Points</h1>
-            <p className="text-muted-foreground">
-              Update chargers and the locations they cover. The caller bot reads this list on the next call.
-            </p>
+            <PageTitle
+              help="Update chargers and the locations they cover. The caller bot reads this list on the next call."
+            >
+              Charging points
+            </PageTitle>
           </div>
           <div className="flex gap-2">
             <Button variant="outline" onClick={() => setLocationEditor(null)}>

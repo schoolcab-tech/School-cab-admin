@@ -1,4 +1,5 @@
 import { DashboardLayout } from "@/components/DashboardLayout";
+import { PageTitle } from "@/components/layout/PageTitle";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -293,7 +294,7 @@ export function RouteOrderingDetailContent({
               <ArrowLeft className="mr-2 h-4 w-4" />
               Back to Routes
             </Button>
-            <h1 className="text-3xl font-bold tracking-tight">Route Ordering</h1>
+            <PageTitle>Route ordering</PageTitle>
             <div className="flex items-center gap-4 text-muted-foreground">
               <div className="flex items-center gap-1">
                 <Car className="h-4 w-4" />

@@ -1,5 +1,6 @@
 import { useState, useRef } from 'react';
 import { DashboardLayout } from '@/components/DashboardLayout';
+import { PageTitle } from "@/components/layout/PageTitle";
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
@@ -207,13 +208,11 @@ function BulkUploadContent() {
           <ArrowLeft className="h-5 w-5" />
         </Button>
         <div>
-          <h1 className="text-3xl font-bold tracking-tight flex items-center gap-2">
-            <Upload className="h-8 w-8" />
-            Bulk Upload Schools
-          </h1>
-          <p className="text-muted-foreground">
-            Upload multiple schools at once using CSV or Excel files
-          </p>
+          <PageTitle
+            help="Upload multiple schools at once using CSV or Excel files"
+          >
+            Upload schools
+          </PageTitle>
         </div>
       </div>
 

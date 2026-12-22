@@ -1,4 +1,5 @@
 import { DashboardLayout } from "@/components/DashboardLayout";
+import { PageTitle } from "@/components/layout/PageTitle";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -11,7 +12,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { useState, useEffect } from "react";
-import { DollarSign, Loader2, CheckCircle, Search } from "lucide-react";
+import { Loader2, CheckCircle, Search } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
 import { toast } from "sonner";
 import { useNavigate } from "react-router-dom";
@@ -335,13 +336,7 @@ function AddCashPaymentContent() {
   return (
     <div className="space-y-6">
       <div>
-        <h1 className="text-3xl font-bold tracking-tight flex items-center gap-2">
-          <DollarSign className="h-8 w-8" />
-          Add Cash Payment
-        </h1>
-        <p className="text-muted-foreground">
-          Record offline cash payments from students
-        </p>
+        <PageTitle help="Record offline cash payments from students">Add cash payment</PageTitle>
       </div>
 
       <form onSubmit={handleSubmit}>

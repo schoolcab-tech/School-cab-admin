@@ -1,4 +1,5 @@
 import { DashboardLayout } from "@/components/DashboardLayout";
+import { PageTitle } from "@/components/layout/PageTitle";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import {
@@ -19,7 +20,7 @@ import {
 } from "@/components/ui/select";
 import { useAuditLogs, downloadAuditLogsCSV } from "@/hooks/useAuditLogs";
 import { useState } from "react";
-import { Download, Filter, History, Loader2, Calendar } from "lucide-react";
+import { Download, Filter, Loader2, Calendar } from "lucide-react";
 import { toast } from "sonner";
 import { format } from "date-fns";
 import { Input } from "@/components/ui/input";
@@ -83,13 +84,7 @@ function AuditTrailContent() {
     <div className="space-y-6">
       <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-4">
         <div>
-          <h1 className="text-3xl font-bold tracking-tight flex items-center gap-2">
-            <History className="h-8 w-8" />
-            Audit Trail
-          </h1>
-          <p className="text-muted-foreground">
-            Track all administrative actions and changes in the system
-          </p>
+          <PageTitle help="Track all administrative actions and changes in the system">Audit trail</PageTitle>
         </div>
         <Button onClick={handleExportCSV} disabled={isExporting}>
           {isExporting ? (

@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useToast } from '@/components/ui/use-toast';
 import { DashboardLayout } from '@/components/DashboardLayout';
+import { PageTitle } from "@/components/layout/PageTitle";
 import { SchoolForm } from '@/components/forms/SchoolForm';
 import { useCreateSchool } from '@/hooks/useSchools';
 import { CreateSchoolInput } from '@/types/school';
@@ -44,10 +45,7 @@ export default function AddSchool() {
     <DashboardLayout>
       <div className="space-y-6">
         <div>
-          <h1 className="text-3xl font-bold tracking-tight">Add New School</h1>
-          <p className="text-muted-foreground">
-            Fill in the details below to add a new school to the system.
-          </p>
+          <PageTitle>Add school</PageTitle>
         </div>
         
         <div className="rounded-lg border bg-card p-6">

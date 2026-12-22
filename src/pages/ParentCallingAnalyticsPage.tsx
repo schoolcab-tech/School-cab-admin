@@ -1,4 +1,5 @@
 import { DashboardLayout } from "@/components/DashboardLayout";
+import { PageTitle } from "@/components/layout/PageTitle";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import {
@@ -247,8 +248,8 @@ export default function ParentCallingAnalyticsPage() {
       <div className="space-y-6">
         <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-4">
           <div>
-            <h1 className="text-3xl font-bold tracking-tight">Calling analytics</h1>
-            <p className="text-muted-foreground">
+            <PageTitle>Calling analytics</PageTitle>
+            <p className="text-sm text-muted-foreground">
               How the parent calls went. Days are India time.{" "}
               <Link to="/parent-calling" className="text-primary hover:underline">
                 Open the calls list

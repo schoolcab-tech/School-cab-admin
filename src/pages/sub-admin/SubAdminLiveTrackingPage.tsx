@@ -1,9 +1,10 @@
 import { DashboardLayout } from "@/components/DashboardLayout";
+import { PageTitle } from "@/components/layout/PageTitle";
 import { LiveTrackingTabs } from "@/components/tracking/LiveTrackingTabs";
 import { useMyFleetOwner } from "@/hooks/useFleetOwners";
 import { useSimpleQuery } from "@/hooks/useSimpleQuery";
 import { getDriversByOwnerId } from "@/services/fleetMappingService";
-import { Activity, Loader2 } from "lucide-react";
+import { Loader2 } from "lucide-react";
 
 export default function SubAdminLiveTrackingPage() {
   return (
@@ -43,14 +44,7 @@ function Content() {
   return (
     <div className="space-y-6">
       <div>
-        <h1 className="text-3xl font-bold tracking-tight flex items-center gap-2">
-          <Activity className="h-7 w-7" />
-          Live Vehicle Tracking
-        </h1>
-        <p className="text-muted-foreground">
-          Track your fleet drivers on the map or in the table. Watch live cab camera feeds during
-          active trips. Updates every 15 seconds.
-        </p>
+        <PageTitle>Live tracking</PageTitle>
       </div>
 
       {driverIds.length === 0 ? (

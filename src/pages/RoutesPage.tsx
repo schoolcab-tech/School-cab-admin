@@ -1,4 +1,5 @@
 import { DashboardLayout } from "@/components/DashboardLayout";
+import { PageTitle } from "@/components/layout/PageTitle";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
@@ -47,10 +48,7 @@ export default function RoutesPage() {
       <div className="space-y-6">
         <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-4">
           <div>
-            <h1 className="text-3xl font-bold tracking-tight">Routes & Areas</h1>
-            <p className="text-muted-foreground">
-              Manage service areas, routes, and geographic coverage.
-            </p>
+            <PageTitle>Routes and areas</PageTitle>
           </div>
           <ExportButton
             headers={["Pincode", "Driver Name", "Cab Number", "Area"]}

@@ -3,6 +3,7 @@ import { formatDistanceToNow } from "date-fns";
 import { Loader2, MapPin, Phone, RefreshCw } from "lucide-react";
 
 import { DashboardLayout } from "@/components/DashboardLayout";
+import { PageTitle } from "@/components/layout/PageTitle";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -64,10 +65,11 @@ export default function OpsMyRoutesPage() {
       <div className="space-y-6">
         <div className="flex flex-wrap items-start justify-between gap-4">
           <div>
-            <h1 className="text-2xl font-bold">My Routes</h1>
-            <p className="text-sm text-muted-foreground">
-              The routes you own, plus your team's routes and any you are covering. Refreshes every minute.
-            </p>
+            <PageTitle
+              help="The routes you own, plus your team's routes and any you are covering. Refreshes every minute."
+            >
+              My routes
+            </PageTitle>
           </div>
           <Button variant="outline" onClick={() => setTick((t) => t + 1)}>
             <RefreshCw className="mr-2 h-4 w-4" /> Refresh

@@ -1,4 +1,5 @@
 import { DashboardLayout } from "@/components/DashboardLayout";
+import { PageTitle } from "@/components/layout/PageTitle";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -144,11 +145,8 @@ export default function Notifications() {
         {/* Page Header */}
         <div className="flex items-center justify-between">
           <div>
-            <h1 className="text-3xl font-bold tracking-tight flex items-center gap-2">
-              <Bell className="h-8 w-8" />
-              Notifications
-            </h1>
-            <p className="text-muted-foreground">
+            <PageTitle>Notifications</PageTitle>
+            <p className="text-sm text-muted-foreground">
               {unreadCount > 0
                 ? `You have ${unreadCount} unread notification${
                     unreadCount > 1 ? "s" : ""

@@ -1,4 +1,5 @@
 import { DashboardLayout } from "@/components/DashboardLayout";
+import { PageTitle } from "@/components/layout/PageTitle";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { RouteOrderingContent } from "@/pages/route-ordering/RouteOrderingPage";
 import { useMyFleetOwner } from "@/hooks/useFleetOwners";
@@ -137,12 +138,7 @@ function SubAdminDashboardContent() {
     <div className="space-y-6">
       <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-4">
         <div>
-          <h1 className="text-3xl font-bold tracking-tight">
-            Welcome, {fleetOwner.company_name}
-          </h1>
-          <p className="text-muted-foreground">
-            Manage your fleet and track performance
-          </p>
+          <PageTitle>Welcome, {fleetOwner.company_name}</PageTitle>
         </div>
         <Button variant="outline" onClick={handleExportDashboard} disabled={!drivers?.length}>
           <Download className="mr-2 h-4 w-4" />
@@ -308,7 +304,7 @@ function SubAdminDashboardContent() {
               </div>
               <div>
                 <p className="text-sm font-medium text-muted-foreground">Status</p>
-                <Badge className={fleetOwner.is_active ? "bg-green-500" : "bg-red-500"}>
+                <Badge variant={fleetOwner.is_active ? "success" : "destructive"}>
                   {fleetOwner.is_active ? "Active" : "Suspended"}
                 </Badge>
               </div>

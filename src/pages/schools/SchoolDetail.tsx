@@ -1,6 +1,7 @@
 import { useParams, useNavigate } from 'react-router-dom';
 import { useToast } from '@/components/ui/use-toast';
 import { DashboardLayout } from '@/components/DashboardLayout';
+import { PageTitle } from "@/components/layout/PageTitle";
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
@@ -180,7 +181,7 @@ export default function SchoolDetail() {
 
           <div className="flex items-start justify-between">
             <div>
-              <h1 className="text-3xl font-bold tracking-tight">{school.name}</h1>
+              <PageTitle>{school.name}</PageTitle>
               <div className="flex items-center space-x-2 mt-1">
                 <Badge variant={school.status === 'active' ? 'default' : 'secondary'}>
                   {school.status === 'active' ? 'Active' : 'Inactive'}

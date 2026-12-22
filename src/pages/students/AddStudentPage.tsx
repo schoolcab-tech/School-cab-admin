@@ -1,4 +1,5 @@
 import { DashboardLayout } from "@/components/DashboardLayout";
+import { PageTitle } from "@/components/layout/PageTitle";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
@@ -188,13 +189,7 @@ function AddStudentContent() {
           <ArrowLeft className="h-5 w-5" />
         </Button>
         <div>
-          <h1 className="text-3xl font-bold tracking-tight flex items-center gap-2">
-            <UserPlus className="h-8 w-8" />
-            Add New Student
-          </h1>
-          <p className="text-muted-foreground">
-            Create a new student profile with a login account
-          </p>
+          <PageTitle help="Create a new student profile with a login account">Add student</PageTitle>
         </div>
       </div>
 

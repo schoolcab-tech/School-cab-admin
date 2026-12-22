@@ -1,4 +1,5 @@
 import { DashboardLayout } from "@/components/DashboardLayout"
+import { PageTitle } from "@/components/layout/PageTitle";
 import { CouponsTable } from "@/components/tables/CouponsTable"
 import { ExportButton } from "@/components/ExportButton"
 import { useCoupons } from "@/hooks/useCoupons"
@@ -11,10 +12,7 @@ export default function Coupons() {
       <div className="space-y-6">
         <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-4">
           <div>
-            <h1 className="text-3xl font-bold tracking-tight">Coupon Management</h1>
-            <p className="text-muted-foreground">
-              Manage discount coupons, view usage statistics, and create promotional codes.
-            </p>
+            <PageTitle>Coupons</PageTitle>
           </div>
           <ExportButton
             headers={[

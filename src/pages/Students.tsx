@@ -1,4 +1,5 @@
 import { DashboardLayout } from "@/components/DashboardLayout";
+import { PageTitle } from "@/components/layout/PageTitle";
 import { StudentsTable } from "@/components/tables/StudentsTable";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -103,22 +104,10 @@ export function StudentsContent({
     <div className="space-y-6">
       <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-4">
         <div>
-          <h1 className="text-3xl font-bold tracking-tight">
-            {title ??
-              (schoolId
-                ? "Students"
-                : driverSwitchOnly
-                  ? "Switch Drivers"
-                  : "Students Management")}
-          </h1>
-          <p className="text-muted-foreground">
-            {description ??
-              (driverSwitchOnly
-                ? "Reassign students between drivers in your fleet."
-                : schoolId
-                  ? "View enrolled students and their transport assignments."
-                  : "Manage student profiles, school assignments, and driver allocations.")}
-          </p>
+          <PageTitle>
+            {title ?? (driverSwitchOnly ? "Switch drivers" : "Students")}
+          </PageTitle>
+          {description && <p className="text-sm text-muted-foreground">{description}</p>}
         </div>
         {canFullEdit && (
           <div className="flex gap-2">

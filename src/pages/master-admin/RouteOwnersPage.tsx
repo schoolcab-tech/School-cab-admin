@@ -4,6 +4,7 @@ import { Loader2, UserCheck } from "lucide-react";
 import { toast } from "sonner";
 
 import { DashboardLayout } from "@/components/DashboardLayout";
+import { PageTitle } from "@/components/layout/PageTitle";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -85,10 +86,11 @@ export default function RouteOwnersPage() {
     <DashboardLayout>
       <div className="space-y-6">
         <div>
-          <h1 className="text-2xl font-bold">Route Owners</h1>
-          <p className="text-sm text-muted-foreground">
-            A route is one driver at one school: every driver with students on a confirmed monthly booking there, or with an auto-trip schedule. Each route has one owner from the ops team, who is responsible for its cab, driver, students and alerts.
-          </p>
+          <PageTitle
+            help="A route is one driver at one school: every driver with students on a confirmed monthly booking there, or with an auto-trip schedule. Each route has one owner from the ops team, who is responsible for its cab, driver, students and alerts."
+          >
+            Route owners
+          </PageTitle>
         </div>
 
         <div className="grid gap-3 sm:grid-cols-3">

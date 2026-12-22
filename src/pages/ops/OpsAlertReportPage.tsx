@@ -2,6 +2,7 @@ import { useState } from "react";
 import { Loader2 } from "lucide-react";
 
 import { DashboardLayout } from "@/components/DashboardLayout";
+import { PageTitle } from "@/components/layout/PageTitle";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -72,10 +73,11 @@ export default function OpsAlertReportPage() {
     <DashboardLayout>
       <div className="space-y-6">
         <div>
-          <h1 className="text-2xl font-bold">Alert report</h1>
-          <p className="text-sm text-muted-foreground">
-            How many alerts each owner had, how fast they were picked up and how many had to escalate. A summary for each day is posted in Slack at 8 PM.
-          </p>
+          <PageTitle
+            help="How many alerts each owner had, how fast they were picked up and how many had to escalate. A summary for each day is posted in Slack at 8 PM."
+          >
+            Alert report
+          </PageTitle>
         </div>
 
         <div className="flex flex-wrap items-end gap-4">

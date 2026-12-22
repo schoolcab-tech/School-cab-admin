@@ -1,4 +1,5 @@
 import { DashboardLayout } from "@/components/DashboardLayout";
+import { PageTitle } from "@/components/layout/PageTitle";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -63,10 +64,7 @@ function DriverRequestsContent() {
   return (
     <div className="space-y-6">
       <div>
-        <h1 className="text-3xl font-bold tracking-tight">Driver Assignment Requests</h1>
-        <p className="text-muted-foreground">
-          Review and approve driver assignment requests from fleet owners
-        </p>
+        <PageTitle>Driver requests</PageTitle>
       </div>
 
       <div className="grid gap-4 md:grid-cols-4">
@@ -211,21 +209,21 @@ function RequestsTable({
     switch (status) {
       case 'pending':
         return (
-          <Badge variant="outline" className="bg-yellow-50 text-yellow-700 border-yellow-200">
+          <Badge variant="warning">
             <Clock className="mr-1 h-3 w-3" />
             Pending
           </Badge>
         );
       case 'approved':
         return (
-          <Badge variant="outline" className="bg-green-50 text-green-700 border-green-200">
+          <Badge variant="success">
             <CheckCircle className="mr-1 h-3 w-3" />
             Approved
           </Badge>
         );
       case 'rejected':
         return (
-          <Badge variant="outline" className="bg-red-50 text-red-700 border-red-200">
+          <Badge variant="destructive">
             <XCircle className="mr-1 h-3 w-3" />
             Rejected
           </Badge>

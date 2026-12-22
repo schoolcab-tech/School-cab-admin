@@ -1,4 +1,5 @@
 import { DashboardLayout } from "@/components/DashboardLayout";
+import { PageTitle } from "@/components/layout/PageTitle";
 import { DriverSimpleForm } from "@/components/forms/DriverSimpleForm";
 import { useParams } from "react-router-dom";
 
@@ -27,10 +28,7 @@ export default function EditDriverPage() {
     <DashboardLayout>
       <div className="space-y-6">
         <div>
-          <h1 className="text-3xl font-bold tracking-tight">Edit Driver</h1>
-          <p className="text-muted-foreground">
-            Update driver information and details.
-          </p>
+          <PageTitle>Edit driver</PageTitle>
         </div>
         <DriverSimpleForm driverId={id} />
       </div>

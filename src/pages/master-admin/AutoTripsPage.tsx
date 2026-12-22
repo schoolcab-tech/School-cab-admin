@@ -1,9 +1,10 @@
 import { useMemo, useState } from "react";
 import { format } from "date-fns";
-import { Loader2, RefreshCw, Zap } from "lucide-react";
+import { Loader2, RefreshCw } from "lucide-react";
 import { toast } from "sonner";
 
 import { DashboardLayout } from "@/components/DashboardLayout";
+import { PageTitle } from "@/components/layout/PageTitle";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -211,15 +212,11 @@ export default function AutoTripsPage() {
       <div className="space-y-6">
         <div className="flex flex-wrap items-start justify-between gap-4">
           <div>
-            <h1 className="text-3xl font-bold tracking-tight flex items-center gap-2">
-              <Zap className="h-7 w-7" />
+            <PageTitle
+              help="Cabs with a dashcam start and stop their trips from the engine and the schedule. Switch it on per school. Trial mode only logs what it would do, so you can compare it with real trips before going live. Drivers can always start and stop trips by hand."
+            >
               Auto trips
-            </h1>
-            <p className="text-muted-foreground max-w-3xl">
-              Cabs with a dashcam start and stop their trips from the engine and the schedule. Switch it on
-              per school. Trial mode only logs what it would do, so you can compare it with real trips
-              before going live. Drivers can always start and stop trips by hand.
-            </p>
+            </PageTitle>
           </div>
           <Button
             variant="outline"

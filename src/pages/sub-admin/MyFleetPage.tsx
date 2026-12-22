@@ -1,4 +1,5 @@
 import { DashboardLayout } from "@/components/DashboardLayout";
+import { PageTitle } from "@/components/layout/PageTitle";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import {
   Table,
@@ -22,7 +23,6 @@ import { useMyFleetOwner } from "@/hooks/useFleetOwners";
 import { useOwnerDrivers } from "@/hooks/useFleetMappings";
 import { useState, useEffect } from "react";
 import {
-  Car,
   Loader2,
   Route,
   Star,
@@ -129,13 +129,7 @@ function MyFleetContent() {
     <div className="space-y-6">
       <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-4">
         <div>
-          <h1 className="text-3xl font-bold tracking-tight flex items-center gap-2">
-            <Car className="h-8 w-8" />
-            My Fleet
-          </h1>
-          <p className="text-muted-foreground">
-            View drivers, switch student assignments, and manage trip routes
-          </p>
+          <PageTitle>My fleet</PageTitle>
         </div>
         <div className="flex gap-2 flex-wrap">
           <Button
@@ -253,7 +247,7 @@ function MyFleetContent() {
                         </TableCell>
                         <TableCell>
                           {driver.is_verified ? (
-                            <Badge className="bg-green-500">Active</Badge>
+                            <Badge variant="success">Active</Badge>
                           ) : (
                             <Badge variant="secondary">Pending</Badge>
                           )}

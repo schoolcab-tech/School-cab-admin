@@ -1,8 +1,14 @@
-import { SidebarProvider, SidebarTrigger } from "@/components/ui/sidebar"
+import { CircleUser, LogOut } from "lucide-react"
+import { useNavigate } from "react-router-dom"
+import { toast } from "sonner"
+
 import { AppSidebar } from "@/components/AppSidebar"
-import { Bell, LogOut, Search, User } from "lucide-react"
+import { GeofenceAlertsBell } from "@/components/GeofenceAlertsBell"
+import { GlobalSearch } from "@/components/layout/GlobalSearch"
+import { NotificationsBell } from "@/components/layout/NotificationsBell"
+import { SectionTabs } from "@/components/layout/SectionTabs"
+import { ModeratorSchoolSwitcher } from "@/components/ModeratorSchoolSwitcher"
 import { Button } from "@/components/ui/button"
-import { Input } from "@/components/ui/input"
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -11,12 +17,8 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
-import { Badge } from "@/components/ui/badge"
+import { SidebarProvider, SidebarTrigger } from "@/components/ui/sidebar"
 import { useAuth } from "@/contexts/auth-context"
-import { ModeratorSchoolSwitcher } from "@/components/ModeratorSchoolSwitcher"
-import { GeofenceAlertsBell } from "@/components/GeofenceAlertsBell"
-import { useNavigate } from "react-router-dom"
-import { toast } from "sonner"
 
 interface DashboardLayoutProps {
   children: React.ReactNode
@@ -42,87 +44,48 @@ export function DashboardLayout({ children }: DashboardLayoutProps) {
 
   return (
     <SidebarProvider>
-      <div className="min-h-screen flex w-full bg-background">
-        <AppSidebar />
-        
-        <div className="flex-1 flex flex-col overflow-hidden">
-          {/* Top Header */}
-          <header className="h-16 border-b bg-card flex items-center justify-between px-6">
-            <div className="flex items-center gap-4 min-w-0 flex-1">
-              <SidebarTrigger className="text-muted-foreground hover:text-foreground shrink-0" />
+      <AppSidebar />
+
+      <div className="flex min-w-0 flex-1 flex-col">
+        <header className="sticky top-0 z-30 border-b bg-card">
+          <div className="flex h-14 items-center justify-between gap-3 px-4 md:px-6">
+            <div className="flex min-w-0 flex-1 items-center gap-3">
+              <SidebarTrigger className="-ml-1.5 h-8 w-8 shrink-0 text-muted-foreground" />
               <ModeratorSchoolSwitcher />
-              
-              {/* Search Bar */}
-              <div className="relative hidden lg:block">
-                <Search className="absolute left-3 top-1/2 transform -translate-y-1/2 h-4 w-4 text-muted-foreground" />
-                <Input
-                  type="search"
-                  placeholder="Search drivers, students, schools..."
-                  className="pl-10 w-80 bg-background"
-                />
-              </div>
+              <GlobalSearch />
             </div>
 
-            {/* Right side actions */}
-            <div className="flex items-center gap-4">
+            <div className="flex items-center gap-1">
               {/* Trip geofence exit alerts (platform admins only; hidden otherwise) */}
               <GeofenceAlertsBell />
+              <NotificationsBell />
 
-              {/* Notifications */}
-              <Button variant="ghost" size="icon" className="relative">
-                <Bell className="h-4 w-4" />
-                <Badge 
-                  variant="destructive" 
-                  className="absolute -top-1 -right-1 h-5 w-5 rounded-full p-0 flex items-center justify-center text-xs"
-                >
-                  3
-                </Badge>
-              </Button>
-
-              {/* User menu */}
               <DropdownMenu>
                 <DropdownMenuTrigger asChild>
-                  <Button 
-                    variant="ghost" 
-                    size="icon" 
-                    className="rounded-full hover:bg-accent/50"
-                  >
-                    <User className="h-5 w-5" />
+                  <Button variant="ghost" size="icon" className="text-muted-foreground" aria-label="Your account">
+                    <CircleUser />
                   </Button>
                 </DropdownMenuTrigger>
                 <DropdownMenuContent align="end" className="w-56">
                   <DropdownMenuLabel className="font-normal">
-                    <div className="flex flex-col space-y-1">
-                      <p className="text-sm font-medium leading-none">
-                        {user?.email?.split('@')[0]}
-                      </p>
-                      <p className="text-xs leading-none text-muted-foreground">
-                        {user?.email}
-                      </p>
-                    </div>
+                    <p className="truncate text-sm font-medium">{user?.email?.split("@")[0]}</p>
+                    <p className="truncate text-xs text-muted-foreground">{user?.email}</p>
                   </DropdownMenuLabel>
                   <DropdownMenuSeparator />
-                  <DropdownMenuItem onClick={() => navigate("/settings")}>
-                    Settings
-                  </DropdownMenuItem>
+                  <DropdownMenuItem onClick={() => navigate("/settings")}>Settings</DropdownMenuItem>
                   <DropdownMenuSeparator />
-                  <DropdownMenuItem 
-                    onClick={handleSignOut}
-                    className="text-destructive focus:text-destructive"
-                  >
+                  <DropdownMenuItem onClick={handleSignOut} className="text-destructive focus:text-destructive">
                     <LogOut className="mr-2 h-4 w-4" />
-                    <span>Log out</span>
+                    Log out
                   </DropdownMenuItem>
                 </DropdownMenuContent>
               </DropdownMenu>
             </div>
-          </header>
+          </div>
+          <SectionTabs />
+        </header>
 
-          {/* Main Content */}
-          <main className="flex-1 overflow-auto p-6">
-            {children}
-          </main>
-        </div>
+        <main className="flex-1 overflow-x-auto p-4 md:p-6">{children}</main>
       </div>
     </SidebarProvider>
   )

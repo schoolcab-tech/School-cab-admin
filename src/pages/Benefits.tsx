@@ -1,5 +1,6 @@
 import { useState, useEffect } from "react";
 import { DashboardLayout } from "@/components/DashboardLayout";
+import { PageTitle } from "@/components/layout/PageTitle";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Plus, Search, RefreshCw, Filter } from "lucide-react";
@@ -133,10 +134,7 @@ export default function Benefits() {
         {/* Header */}
         <div className="flex items-center justify-between">
           <div>
-            <h1 className="text-3xl font-bold tracking-tight">Benefits</h1>
-            <p className="text-muted-foreground">
-              Manage benefits displayed in your mobile app
-            </p>
+            <PageTitle help="Manage benefits displayed in your mobile app">Benefits</PageTitle>
           </div>
           <div className="flex items-center gap-2">
             <ExportButton

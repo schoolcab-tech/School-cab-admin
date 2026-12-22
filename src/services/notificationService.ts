@@ -11,6 +11,10 @@ export interface Notification {
   read_at?: string | null;
 }
 
+/** Sent on window after a notification is read or deleted, so counts can refresh. */
+export const NOTIFICATIONS_CHANGED = "notifications:changed";
+const announceChange = () => window.dispatchEvent(new Event(NOTIFICATIONS_CHANGED));
+
 export interface CreateNotificationInput {
   user_id: string;
   type: string;
@@ -82,6 +86,7 @@ export const markNotificationAsRead = async (notificationId: number) => {
     .single();
 
   if (error) throw error;
+  announceChange();
   return data;
 };
 
@@ -100,6 +105,7 @@ export const markAllNotificationsAsRead = async (userId: string) => {
     .select();
 
   if (error) throw error;
+  announceChange();
   return data;
 };
 
@@ -113,6 +119,7 @@ export const deleteNotification = async (notificationId: number) => {
     .eq("notification_id", notificationId);
 
   if (error) throw error;
+  announceChange();
 };
 
 /**

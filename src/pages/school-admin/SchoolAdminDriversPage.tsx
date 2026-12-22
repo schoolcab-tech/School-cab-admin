@@ -1,4 +1,5 @@
 import { DashboardLayout } from "@/components/DashboardLayout";
+import { PageTitle } from "@/components/layout/PageTitle";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -37,7 +38,6 @@ import {
 } from "@/services/liveTrackingService";
 import { formatDistanceToNow } from "date-fns";
 import {
-  Car,
   CheckCircle,
   Eye,
   Loader2,
@@ -192,14 +192,11 @@ function Content() {
   return (
     <div className="space-y-6">
       <div>
-        <h1 className="text-3xl font-bold tracking-tight flex items-center gap-2">
-          <Car className="h-7 w-7" />
-          Drivers Serving Your School
-        </h1>
-        <p className="text-muted-foreground">
-          You can request deletion of a driver (with a reason). Admins review and
-          delete after approval. Status auto-refreshes every 30 seconds.
-        </p>
+        <PageTitle
+          help="You can request deletion of a driver (with a reason). Admins review and delete after approval. Status auto-refreshes every 30 seconds."
+        >
+          Drivers serving your school
+        </PageTitle>
       </div>
 
       <div className="grid gap-3 grid-cols-3">
@@ -475,10 +472,10 @@ function Content() {
 
 function StatusBadge({ status }: { status: string }) {
   if (status === "pending") {
-    return <Badge className="bg-amber-100 text-amber-800 hover:bg-amber-100">Pending</Badge>;
+    return <Badge variant="warning">Pending</Badge>;
   }
   if (status === "approved") {
-    return <Badge className="bg-green-100 text-green-800 hover:bg-green-100">Approved</Badge>;
+    return <Badge variant="success">Approved</Badge>;
   }
   if (status === "rejected") {
     return <Badge variant="destructive">Rejected</Badge>;

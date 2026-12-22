@@ -1,11 +1,12 @@
 import { DashboardLayout } from "@/components/DashboardLayout";
+import { PageTitle } from "@/components/layout/PageTitle";
 import { SchoolForm } from "@/components/forms/SchoolForm";
 import { useToast } from "@/components/ui/use-toast";
 import { useAuth } from "@/contexts/auth-context"
 import { useActiveSchoolId } from "@/hooks/useActiveSchoolId";
 import { useSchool, useUpdateSchool } from "@/hooks/useSchools";
 import { UpdateSchoolInput } from "@/types/school";
-import { Building2, Loader2 } from "lucide-react";
+import { Loader2 } from "lucide-react";
 import { useState } from "react";
 
 export function SchoolAdminProfileContent() {
@@ -76,11 +77,8 @@ export function SchoolAdminProfileContent() {
   return (
     <div className="space-y-6">
       <div>
-        <h1 className="text-3xl font-bold tracking-tight flex items-center gap-2">
-          <Building2 className="h-8 w-8" />
-          School Profile
-        </h1>
-        <p className="text-muted-foreground">
+        <PageTitle>School profile</PageTitle>
+        <p className="text-sm text-muted-foreground">
           Update contact details, operating hours, and location for {school.name}.
         </p>
       </div>

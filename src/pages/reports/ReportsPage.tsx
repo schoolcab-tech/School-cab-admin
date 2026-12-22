@@ -1,4 +1,5 @@
 import { DashboardLayout } from "@/components/DashboardLayout";
+import { PageTitle } from "@/components/layout/PageTitle";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -29,7 +30,7 @@ import {
   type TripReportRow,
 } from "@/services/reportsService";
 import { format } from "date-fns";
-import { Calendar, Download, FileText, Loader2 } from "lucide-react";
+import { Calendar, Download, Loader2 } from "lucide-react";
 import { useMemo, useState } from "react";
 
 interface ReportsPageProps {
@@ -150,15 +151,7 @@ function ReportsContent({ schoolId }: ReportsPageProps = {}) {
     <div className="space-y-6">
       <div className="flex items-center justify-between gap-4 flex-wrap">
         <div>
-          <h1 className="text-3xl font-bold tracking-tight flex items-center gap-2">
-            <FileText className="h-7 w-7" />
-            Trip Reports
-          </h1>
-          <p className="text-muted-foreground">
-            {schoolId != null
-              ? "Operational trip reports for vehicles serving your school."
-              : "Operational trip reports across the entire fleet."}
-          </p>
+          <PageTitle>Trip reports</PageTitle>
         </div>
         <Button onClick={handleExportCSV} disabled={rows.length === 0}>
           <Download className="mr-2 h-4 w-4" />
