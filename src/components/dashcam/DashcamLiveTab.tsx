@@ -10,7 +10,7 @@ import {
   type DashcamPlayerSession,
 } from "@/services/dashcamService";
 import { StateMessage } from "./DashcamParts";
-import { formatAgo } from "./dashcamFormat";
+import { formatAgo, NOT_CONNECTED } from "./dashcamFormat";
 
 const FRAME = "h-[320px] sm:h-[460px] xl:h-[560px]";
 /** Swap in a new link this long before the old one expires. */
@@ -26,6 +26,9 @@ export function DashcamLiveTab({ cab, onCheckAgain }: { cab: DashcamCab; onCheck
   const [stopped, setStopped] = useState(false);
   const [checking, setChecking] = useState(false);
   const requestRef = useRef(0);
+  const wasOnlineRef = useRef(status?.online);
+  /** Set when the player failed: the cab's last message then, and if we retried since. */
+  const failureRef = useRef<{ lastUpdate: string | null; retried: boolean } | null>(null);
   const cabRef = useRef(cab);
   cabRef.current = cab;
 
@@ -62,6 +65,27 @@ export function DashcamLiveTab({ cab, onCheckAgain }: { cab: DashcamCab; onCheck
     if (ready && untouched) void open();
   }, [ready, untouched, open]);
 
+  // The camera came back: load a fresh player, unless the admin stopped it.
+  const online = status?.online;
+  const lastUpdate = status?.lastUpdate ?? null;
+  useEffect(() => {
+    if (online === undefined) return;
+    const cameBack = online && wasOnlineRef.current === false;
+    wasOnlineRef.current = online;
+    if (stopped) return;
+    // A silence too short to show as offline: retry once when the cab sends again.
+    const failure = failureRef.current;
+    const sentAgain = online && failure !== null && !failure.retried && failure.lastUpdate !== lastUpdate;
+    if (sentAgain) failure.retried = true;
+    if (cameBack || sentAgain) void open();
+  }, [online, lastUpdate, stopped, open]);
+
+  const playerFailed = () => {
+    failureRef.current = { lastUpdate, retried: failureRef.current?.retried ?? false };
+    setSession(null);
+    setError(NOT_CONNECTED);
+  };
+
   useEffect(() => {
     if (!session?.expiresAt) return;
     const left = Date.parse(session.expiresAt) - Date.now() - RENEW_BEFORE_MS;
@@ -97,6 +121,11 @@ export function DashcamLiveTab({ cab, onCheckAgain }: { cab: DashcamCab; onCheck
           title={`Live camera of ${cab.cabNumber}`}
           className={`${FRAME} rounded-lg`}
           audio={session.audio}
+          sideBySide
+          onFailed={playerFailed}
+          onPlaying={() => {
+            failureRef.current = null;
+          }}
         />
         <div className="flex flex-wrap items-center justify-between gap-3">
           <p className="max-w-xl text-sm text-muted-foreground">
