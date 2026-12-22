@@ -21,13 +21,17 @@ import {
   LIVEKIT_URL,
   resolveLiveKitViewerRole,
 } from "@/services/livekitTokenService";
-import { Loader2, Radio, RefreshCw, Video, VideoOff } from "lucide-react";
+import { Loader2, Maximize2, Minimize2, Radio, RefreshCw, Video, VideoOff } from "lucide-react";
+import { cn } from "@/lib/utils";
 import { useAuth } from "@/contexts/auth-context";
 import { supabase } from "@/integrations/supabase/client";
 import { getAssignedTrackingSource } from "@/services/vehicleService";
 import { DashcamFrame } from "./DashcamFrame";
 
 const TOKEN_REFRESH_MS = 55 * 60 * 1000;
+
+/** TraqCare's toolbar plus two 16:9 pictures side by side, for a full-width row. */
+const DASHCAM_TILE_HEIGHT = "h-[260px] sm:h-[340px] lg:h-[430px] 2xl:h-[540px]";
 
 async function resolveCabFeed(driverId: number, schoolId: number, role: ReturnType<typeof resolveLiveKitViewerRole>) {
   const db = supabase as any;
@@ -215,66 +219,121 @@ export function LiveStreamTile({
     };
   }, [autoConnect, connectDelayMs, fetchToken]);
 
+  // Expanding enlarges this same card, so the video keeps playing and the
+  // camera is never asked for a second stream.
+  const [expandRequested, setExpandRequested] = useState(false);
+  const expanded = expandRequested && Boolean(playerUrl);
+  const expandButtonRef = useRef<HTMLButtonElement>(null);
+
+  useEffect(() => {
+    if (!playerUrl) setExpandRequested(false);
+  }, [playerUrl]);
+
+  useEffect(() => {
+    if (!expanded) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setExpandRequested(false);
+    };
+    const overflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    expandButtonRef.current?.focus();
+    window.addEventListener("keydown", onKeyDown);
+    return () => {
+      document.body.style.overflow = overflow;
+      window.removeEventListener("keydown", onKeyDown);
+    };
+  }, [expanded]);
+
   return (
-    <Card className="overflow-hidden">
-      <CardHeader className="py-2 px-3 flex flex-row items-center justify-between space-y-0 gap-2">
-        <div className="min-w-0">
-          <CardTitle className="text-sm truncate flex items-center gap-1.5">
-            <Radio className="h-3.5 w-3.5 shrink-0 text-red-500 animate-pulse" />
-            <span className="truncate">{driverName}</span>
-          </CardTitle>
-          <p className="text-xs text-muted-foreground truncate">
-            {cabNumber || "No cab"}
-            {tripType ? ` · ${tripType}` : ""}
-          </p>
-        </div>
-        {token || playerUrl ? (
-          <Button variant="ghost" size="sm" className="h-7 px-2" onClick={stopWatching}>
-            Stop
-          </Button>
-        ) : (
-          <Button
-            variant="outline"
-            size="sm"
-            className="h-7 px-2"
-            onClick={() => void fetchToken()}
-            disabled={loading || authLoading || !userRole}
-          >
-            {loading ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : "Watch"}
-          </Button>
+    // A dashcam shows two cameras, so it takes the whole row of the grid.
+    <div className={cn(playerUrl && "col-span-full", expanded && DASHCAM_TILE_HEIGHT)}>
+      {expanded && (
+        <div className="fixed inset-0 z-[1100] bg-black/80" aria-hidden onClick={() => setExpandRequested(false)} />
+      )}
+      <Card
+        role={expanded ? "dialog" : undefined}
+        aria-modal={expanded || undefined}
+        aria-label={expanded ? `${driverName} dashcam` : undefined}
+        className={cn(
+          "overflow-hidden",
+          // Above the Leaflet map, whose controls use z-index 1000.
+          expanded && "fixed inset-x-[2.5vw] inset-y-[4vh] z-[1101] flex flex-col"
         )}
-      </CardHeader>
-      <CardContent className="p-0">
-        {error && !token && !playerUrl ? (
-          <div className="flex aspect-video flex-col items-center justify-center gap-2 bg-muted/40 px-3 text-center">
-            <VideoOff className="h-6 w-6 text-muted-foreground" />
-            <p className="text-xs text-destructive">{error}</p>
-            <Button variant="outline" size="sm" className="h-7" onClick={() => void fetchToken()}>
-              <RefreshCw className="h-3.5 w-3.5 mr-1" />
-              Retry
+      >
+        <CardHeader className="py-2 px-3 flex flex-row items-center justify-between space-y-0 gap-2">
+          <div className="min-w-0">
+            <CardTitle className="text-sm truncate flex items-center gap-1.5">
+              <Radio className="h-3.5 w-3.5 shrink-0 text-red-500 animate-pulse" />
+              <span className="truncate">{driverName}</span>
+            </CardTitle>
+            <p className="text-xs text-muted-foreground truncate">
+              {cabNumber || "No cab"}
+              {tripType ? ` · ${tripType}` : ""}
+            </p>
+          </div>
+          {token || playerUrl ? (
+            <div className="flex shrink-0 items-center gap-1">
+              {playerUrl && (
+                <Button
+                  ref={expandButtonRef}
+                  variant="outline"
+                  size="sm"
+                  className="h-7 px-2"
+                  onClick={() => setExpandRequested(!expanded)}
+                >
+                  {expanded ? <Minimize2 className="mr-1 h-3.5 w-3.5" /> : <Maximize2 className="mr-1 h-3.5 w-3.5" />}
+                  {expanded ? "Close" : "Expand"}
+                </Button>
+              )}
+              <Button variant="ghost" size="sm" className="h-7 px-2" onClick={stopWatching}>
+                Stop
+              </Button>
+            </div>
+          ) : (
+            <Button
+              variant="outline"
+              size="sm"
+              className="h-7 px-2"
+              onClick={() => void fetchToken()}
+              disabled={loading || authLoading || !userRole}
+            >
+              {loading ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : "Watch"}
             </Button>
-          </div>
-        ) : loading && !token && !playerUrl ? (
-          <div className="flex aspect-video items-center justify-center bg-black">
-            <Loader2 className="h-6 w-6 animate-spin text-white/80" />
-          </div>
-        ) : playerUrl ? (
-          <DashcamFrame
-            src={playerUrl}
-            title={`${driverName} dashcam`}
-            className="aspect-video"
-            audio={audio}
-          />
-        ) : token ? (
-          <LiveStreamRoom token={token} onDisconnect={stopWatching} compact />
-        ) : (
-          <div className="flex aspect-video flex-col items-center justify-center gap-1 bg-muted/30 text-muted-foreground">
-            <Video className="h-6 w-6 opacity-60" />
-            <p className="text-xs">Click Watch to open the live feed</p>
-          </div>
-        )}
-      </CardContent>
-    </Card>
+          )}
+        </CardHeader>
+        <CardContent className={cn("p-0", expanded && "min-h-0 flex-1")}>
+          {error && !token && !playerUrl ? (
+            <div className="flex aspect-video flex-col items-center justify-center gap-2 bg-muted/40 px-3 text-center">
+              <VideoOff className="h-6 w-6 text-muted-foreground" />
+              <p className="text-xs text-destructive">{error}</p>
+              <Button variant="outline" size="sm" className="h-7" onClick={() => void fetchToken()}>
+                <RefreshCw className="h-3.5 w-3.5 mr-1" />
+                Retry
+              </Button>
+            </div>
+          ) : loading && !token && !playerUrl ? (
+            <div className="flex aspect-video items-center justify-center bg-black">
+              <Loader2 className="h-6 w-6 animate-spin text-white/80" />
+            </div>
+          ) : playerUrl ? (
+            <DashcamFrame
+              src={playerUrl}
+              title={`${driverName} dashcam`}
+              className={cn("block", expanded ? "h-full" : DASHCAM_TILE_HEIGHT)}
+              audio={audio}
+              sideBySide
+            />
+          ) : token ? (
+            <LiveStreamRoom token={token} onDisconnect={stopWatching} compact />
+          ) : (
+            <div className="flex aspect-video flex-col items-center justify-center gap-1 bg-muted/30 text-muted-foreground">
+              <Video className="h-6 w-6 opacity-60" />
+              <p className="text-xs">Click Watch to open the live feed</p>
+            </div>
+          )}
+        </CardContent>
+      </Card>
+    </div>
   );
 }
 
@@ -362,8 +421,9 @@ export function LiveStreamViewer({
     <DashcamFrame
       src={playerUrl}
       title={`${driverName} dashcam`}
-      className="h-[420px]"
+      className={variant === "dialog" ? "h-[min(70vh,560px)]" : DASHCAM_TILE_HEIGHT}
       audio={audio}
+      sideBySide
     />
   ) : token ? (
     <LiveStreamRoom token={token} onDisconnect={stopWatching} />
@@ -398,7 +458,7 @@ export function LiveStreamViewer({
       <>
         {watchButton}
         <Dialog open={open} onOpenChange={(v) => (v ? startWatching() : stopWatching())}>
-          <DialogContent className="max-w-3xl p-0 gap-0 overflow-hidden">
+          <DialogContent className={cn("p-0 gap-0 overflow-hidden", playerUrl ? "max-w-[min(95vw,1200px)]" : "max-w-3xl")}>
             <DialogHeader className="p-4 pb-2">
               <DialogTitle className="flex items-center gap-2">
                 <Radio className="h-4 w-4 text-red-500 animate-pulse" />
