@@ -4,10 +4,11 @@ import { Circle, MapContainer, Marker, Popup, TileLayer, useMap, useMapEvents } 
 import L from "leaflet";
 import "leaflet/dist/leaflet.css";
 import { format } from "date-fns";
-import { Loader2, MapPinOff, Pencil, Plus, RefreshCw, Trash2 } from "lucide-react";
+import { Loader2, Pencil, Plus, RefreshCw, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 
 import { DashboardLayout } from "@/components/DashboardLayout";
+import { PageTitle } from "@/components/layout/PageTitle";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -233,14 +234,11 @@ export default function GeofencesPage() {
       <div className="space-y-6">
         <div className="flex flex-wrap items-start justify-between gap-4">
           <div>
-            <h1 className="text-3xl font-bold tracking-tight flex items-center gap-2">
-              <MapPinOff className="h-7 w-7" />
+            <PageTitle
+              help="Draw a circle. When a cab on an active pickup or drop trip goes outside it, an alert appears in the admin panel."
+            >
               Geofences
-            </h1>
-            <p className="text-muted-foreground">
-              Draw a circle. When a cab on an active pickup or drop trip goes outside it, an
-              alert appears in the admin panel.
-            </p>
+            </PageTitle>
           </div>
           <Button onClick={openNew} disabled={!!tablesMissing}>
             <Plus className="mr-2 h-4 w-4" />

@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import { useToast } from '@/components/ui/use-toast';
 import { DashboardLayout } from '@/components/DashboardLayout';
+import { PageTitle } from "@/components/layout/PageTitle";
 import { SchoolForm } from '@/components/forms/SchoolForm';
 import { useSchool, useUpdateSchool } from '@/hooks/useSchools';
 import { UpdateSchoolInput } from '@/types/school';
@@ -79,8 +80,8 @@ export default function EditSchool() {
     <DashboardLayout>
       <div className="space-y-6">
         <div>
-          <h1 className="text-3xl font-bold tracking-tight">Edit School</h1>
-          <p className="text-muted-foreground">
+          <PageTitle>Edit school</PageTitle>
+          <p className="text-sm text-muted-foreground">
             Update the details of {school.name}.
           </p>
         </div>

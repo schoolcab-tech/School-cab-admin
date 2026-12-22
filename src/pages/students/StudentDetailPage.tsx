@@ -1,4 +1,5 @@
 import { DashboardLayout } from "@/components/DashboardLayout";
+import { PageTitle } from "@/components/layout/PageTitle";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
@@ -14,7 +15,6 @@ import {
   Clock,
   Phone,
   GraduationCap,
-  User,
   Building2,
   Trash2,
 } from "lucide-react";
@@ -148,11 +148,7 @@ export function StudentDetailContent({
             <ArrowLeft className="h-5 w-5" />
           </Button>
           <div>
-            <h1 className="text-3xl font-bold tracking-tight flex items-center gap-2">
-              <User className="h-8 w-8" />
-              {student.name}
-            </h1>
-            <p className="text-muted-foreground">Student Details</p>
+            <PageTitle>{student.name}</PageTitle>
           </div>
         </div>
         <div className="flex items-center gap-2">

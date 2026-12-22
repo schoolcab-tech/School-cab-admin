@@ -1,4 +1,5 @@
 import { DashboardLayout } from "@/components/DashboardLayout";
+import { PageTitle } from "@/components/layout/PageTitle";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -154,12 +155,7 @@ export function RouteOrderingContent({
             </>
           ) : (
             <>
-              <h1 className="text-3xl font-bold tracking-tight">Route Ordering</h1>
-              <p className="text-muted-foreground">
-                {readOnly
-                  ? "View pickup and drop-off order for drivers serving your school."
-                  : "Configure pickup and drop-off order for students per driver per school."}
-              </p>
+              <PageTitle>Route ordering</PageTitle>
             </>
           )}
         </div>

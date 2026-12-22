@@ -1,4 +1,5 @@
 import { DashboardLayout } from "@/components/DashboardLayout";
+import { PageTitle } from "@/components/layout/PageTitle";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader } from "@/components/ui/card";
@@ -133,7 +134,7 @@ function PlatformAdminsContent() {
   const roleBadge = (role: string) => {
     if (role === "master_admin") {
       return (
-        <Badge className="bg-purple-600 hover:bg-purple-700">
+        <Badge>
           <Shield className="h-3 w-3 mr-1" />
           Master Admin
         </Badge>
@@ -166,14 +167,7 @@ function PlatformAdminsContent() {
     <div className="space-y-6">
       <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-4">
         <div>
-          <h1 className="text-3xl font-bold tracking-tight flex items-center gap-2">
-            <Shield className="h-7 w-7" />
-            Platform Admins
-          </h1>
-          <p className="text-muted-foreground">
-            Create and manage admin and master admin accounts for your team — no Supabase SQL
-            required.
-          </p>
+          <PageTitle>Platform admins</PageTitle>
         </div>
         <div className="flex gap-2">
           <Button

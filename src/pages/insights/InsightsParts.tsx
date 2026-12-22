@@ -1,4 +1,5 @@
 import { Button } from "@/components/ui/button";
+import { PageTitle } from "@/components/layout/PageTitle";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { INSIGHTS_RANGES, type InsightsRange } from "@/services/appInsightsService";
 import { format } from "date-fns";
@@ -93,8 +94,8 @@ export function InsightsHeader({
   return (
     <div className="flex flex-col 2xl:flex-row 2xl:items-center 2xl:justify-between gap-4">
       <div>
-        <h1 className="text-3xl font-bold tracking-tight">{title}</h1>
-        <p className="text-muted-foreground">{subtitle}</p>
+        <PageTitle>{title}</PageTitle>
+        <p className="text-sm text-muted-foreground">{subtitle}</p>
       </div>
       <div className="flex flex-wrap items-center gap-2">
         <div className="flex flex-wrap gap-1 rounded-md border p-1">

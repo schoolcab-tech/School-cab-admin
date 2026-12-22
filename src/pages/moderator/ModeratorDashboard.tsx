@@ -1,4 +1,5 @@
 import { DashboardLayout } from "@/components/DashboardLayout";
+import { PageTitle } from "@/components/layout/PageTitle";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { useAuth } from "@/contexts/auth-context";
@@ -65,8 +66,8 @@ function Content() {
     return (
       <div className="space-y-6">
         <div>
-          <h1 className="text-3xl font-bold tracking-tight">Moderator Dashboard</h1>
-          <p className="text-muted-foreground">Manage your schools and school-level operations.</p>
+          <PageTitle>Dashboard</PageTitle>
+          <p className="text-sm text-muted-foreground">Manage your schools and school-level operations.</p>
         </div>
         <Card>
           <CardContent className="py-16 text-center space-y-4">
@@ -90,8 +91,8 @@ function Content() {
   return (
     <div className="space-y-6">
       <div>
-        <h1 className="text-3xl font-bold tracking-tight">Moderator Dashboard</h1>
-        <p className="text-muted-foreground">
+        <PageTitle>Dashboard</PageTitle>
+        <p className="text-sm text-muted-foreground">
           Overview across {stats?.schoolCount ?? 0} school(s). Use the school switcher in the header
           for day-to-day operations.
         </p>

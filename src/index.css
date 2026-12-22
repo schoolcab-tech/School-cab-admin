@@ -2,69 +2,58 @@
 @tailwind components;
 @tailwind utilities;
 
-/* School Cab Service Admin - Design System
-   Professional admin interface with branded colors and modern aesthetics
-   All colors MUST be HSL.
+/* SchoolCab admin theme
+   Grey by default. Blue marks the main action and the current page.
+   Green, amber and red are for status only.
+   All colours are HSL channels so Tailwind can add opacity.
 */
 
 @layer base {
   :root {
-    /* Brand Colors - Professional Blue & Orange */
-    --background: 210 40% 98%;
-    --foreground: 222 84% 4.9%;
+    --background: 214 33% 97%;
+    --foreground: 217 35% 16%;
 
     --card: 0 0% 100%;
-    --card-foreground: 222 84% 4.9%;
+    --card-foreground: 217 35% 16%;
 
     --popover: 0 0% 100%;
-    --popover-foreground: 222 84% 4.9%;
+    --popover-foreground: 217 35% 16%;
 
-    /* Primary Brand - Professional Blue */
-    --primary: 214 84% 56%;
+    --primary: 214 80% 47%;
     --primary-foreground: 0 0% 100%;
     --primary-glow: 214 100% 70%;
 
-    /* Secondary Brand - Warm Orange */
-    --secondary: 28 100% 62%;
-    --secondary-foreground: 0 0% 100%;
+    --secondary: 214 26% 93%;
+    --secondary-foreground: 217 25% 27%;
 
-    --muted: 210 40% 94%;
-    --muted-foreground: 215 16% 47%;
+    --muted: 214 30% 95%;
+    --muted-foreground: 216 14% 41%;
 
-    /* Accent - Light Blue */
-    --accent: 214 50% 95%;
-    --accent-foreground: 214 84% 35%;
+    --accent: 214 65% 95.5%;
+    --accent-foreground: 214 80% 36%;
 
-    --destructive: 0 84% 60%;
+    --destructive: 0 67% 47%;
     --destructive-foreground: 0 0% 100%;
 
-    /* Success & Warning */
-    --success: 142 76% 36%;
+    --success: 154 62% 28%;
     --success-foreground: 0 0% 100%;
-    --warning: 45 93% 47%;
+    --warning: 30 90% 36%;
     --warning-foreground: 0 0% 100%;
 
-    --border: 214 32% 91%;
-    --input: 214 32% 91%;
-    --ring: 214 84% 56%;
+    --border: 214 24% 90%;
+    --input: 214 20% 83%;
+    --ring: 214 80% 47%;
 
-    --radius: 0.5rem;
+    --radius: 0.625rem;
 
-    --sidebar-background: 0 0% 98%;
-
-    --sidebar-foreground: 240 5.3% 26.1%;
-
-    --sidebar-primary: 240 5.9% 10%;
-
-    --sidebar-primary-foreground: 0 0% 98%;
-
-    --sidebar-accent: 240 4.8% 95.9%;
-
-    --sidebar-accent-foreground: 240 5.9% 10%;
-
-    --sidebar-border: 220 13% 91%;
-
-    --sidebar-ring: 217.2 91.2% 59.8%;
+    --sidebar-background: 0 0% 100%;
+    --sidebar-foreground: 216 16% 34%;
+    --sidebar-primary: 214 80% 47%;
+    --sidebar-primary-foreground: 0 0% 100%;
+    --sidebar-accent: 214 65% 95.5%;
+    --sidebar-accent-foreground: 214 80% 36%;
+    --sidebar-border: 214 24% 90%;
+    --sidebar-ring: 214 80% 47%;
   }
 
   .dark {
@@ -83,9 +72,8 @@
     --primary-foreground: 0 0% 100%;
     --primary-glow: 214 100% 70%;
 
-    /* Secondary - Warm orange for dark mode */
-    --secondary: 28 100% 62%;
-    --secondary-foreground: 0 0% 100%;
+    --secondary: 217 32% 20%;
+    --secondary-foreground: 210 40% 92%;
 
     --muted: 217 32% 15%;
     --muted-foreground: 215 20% 65%;
@@ -122,7 +110,12 @@
   }
 
   body {
-    @apply bg-background text-foreground;
+    @apply bg-background text-foreground antialiased;
+  }
+
+  /* Digits line up in columns of numbers, times and phone numbers. */
+  table {
+    font-variant-numeric: tabular-nums;
   }
 }
 
@@ -130,4 +123,13 @@
 .leaflet-custom-marker {
   background: transparent !important;
   border: none !important;
+}
+
+/* Fade the street map so the cab pins stand out. */
+.quiet-map .leaflet-tile-pane {
+  filter: grayscale(0.55) brightness(1.06) contrast(0.92);
+}
+
+.leaflet-container {
+  font-family: inherit;
 }

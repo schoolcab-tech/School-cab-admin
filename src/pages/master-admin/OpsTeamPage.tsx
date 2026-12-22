@@ -4,6 +4,7 @@ import { KeyRound, Loader2, RefreshCw, Trash2, Plus, UserPlus } from "lucide-rea
 import { toast } from "sonner";
 
 import { DashboardLayout } from "@/components/DashboardLayout";
+import { PageTitle } from "@/components/layout/PageTitle";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -131,10 +132,11 @@ export default function OpsTeamPage() {
       <div className="space-y-6">
         <div className="flex flex-wrap items-start justify-between gap-4">
           <div>
-            <h1 className="text-2xl font-bold">Ops Team</h1>
-            <p className="text-sm text-muted-foreground">
-              People and reporting lines come from the Mukman internal portal, synced every 15 minutes. Set each person's ops role here.
-            </p>
+            <PageTitle
+              help="People and reporting lines come from the Mukman internal portal, synced every 15 minutes. Set each person's ops role here."
+            >
+              Ops team
+            </PageTitle>
           </div>
           <div className="flex items-center gap-3">
             {run && (

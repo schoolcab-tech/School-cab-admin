@@ -1,5 +1,6 @@
 import { useParams, useLocation } from "react-router-dom";
 import { DashboardLayout } from "@/components/DashboardLayout";
+import { PageTitle } from "@/components/layout/PageTitle";
 import { DriverTrackingDetail } from "@/components/tracking/DriverTrackingDetail";
 import { useAuth } from "@/contexts/auth-context";
 import { useActiveSchoolId } from "@/hooks/useActiveSchoolId";
@@ -84,7 +85,7 @@ function Content() {
   return (
     <div className="space-y-6">
       <div>
-        <h1 className="text-2xl font-bold tracking-tight">Driver Tracking</h1>
+        <PageTitle>Driver tracking</PageTitle>
         {isSchoolScoped && schoolLabel && (
           <p className="text-sm text-muted-foreground">{schoolLabel}</p>
         )}

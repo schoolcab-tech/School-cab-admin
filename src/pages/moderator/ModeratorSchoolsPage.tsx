@@ -1,4 +1,5 @@
 import { DashboardLayout } from "@/components/DashboardLayout";
+import { PageTitle } from "@/components/layout/PageTitle";
 import { SchoolsTable } from "@/components/tables/SchoolsTable";
 import { useAuth } from "@/contexts/auth-context";
 import { useNavigate } from "react-router-dom";
@@ -11,10 +12,11 @@ export default function ModeratorSchoolsPage() {
     <DashboardLayout>
       <div className="space-y-6">
         <div>
-          <h1 className="text-3xl font-bold tracking-tight">Your Schools</h1>
-          <p className="text-muted-foreground">
-            Add and edit schools you operate. New schools are automatically linked to your account.
-          </p>
+          <PageTitle
+            help="Add and edit schools you operate. New schools are automatically linked to your account."
+          >
+            Your schools
+          </PageTitle>
         </div>
         <SchoolsTable
           moderatorId={moderatorId ?? undefined}

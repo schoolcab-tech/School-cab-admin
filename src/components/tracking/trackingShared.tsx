@@ -1,7 +1,7 @@
 import { useEffect } from "react";
 import { useMap, Marker, Popup } from "react-leaflet";
 import L from "leaflet";
-import { Badge } from "@/components/ui/badge";
+import { Badge, type BadgeProps } from "@/components/ui/badge";
 import type { DriverTripPhase, TripStop } from "@/services/liveTrackingService";
 
 export const TRACKING_COLORS = {
@@ -111,25 +111,21 @@ export function SchoolMapMarker({
 }
 
 export function PhaseBadge({ phase }: { phase: DriverTripPhase }) {
-  const config: Record<DriverTripPhase, { label: string; className: string }> = {
-    on_trip: { label: "On Trip", className: "bg-blue-600 text-white hover:bg-blue-600" },
-    online: { label: "Active", className: "bg-green-600 text-white hover:bg-green-600" },
-    completed_today: { label: "Completed", className: "bg-purple-600 text-white hover:bg-purple-600" },
-    inactive: { label: "Inactive", className: "" },
+  const config: Record<DriverTripPhase, { label: string; variant: BadgeProps["variant"] }> = {
+    on_trip: { label: "On a trip", variant: "default" },
+    online: { label: "Active", variant: "success" },
+    completed_today: { label: "Completed", variant: "outline" },
+    inactive: { label: "Inactive", variant: "secondary" },
   };
-  const c = config[phase];
-  return (
-    <Badge variant={phase === "inactive" ? "secondary" : "default"} className={c.className}>
-      {c.label}
-    </Badge>
-  );
+  const { label, variant } = config[phase];
+  return <Badge variant={variant}>{label}</Badge>;
 }
 
 export function GpsBadge({ isLive, minutesSince }: { isLive: boolean; minutesSince: number | null }) {
   if (isLive) {
     return (
-      <Badge className="bg-green-600 text-white hover:bg-green-600 gap-1">
-        <span className="h-1.5 w-1.5 rounded-full bg-white animate-pulse" />
+      <Badge variant="success" className="gap-1.5">
+        <span className="h-1.5 w-1.5 rounded-full bg-success" />
         Live
       </Badge>
     );

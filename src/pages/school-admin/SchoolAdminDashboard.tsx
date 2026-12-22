@@ -1,4 +1,5 @@
 import { DashboardLayout } from "@/components/DashboardLayout";
+import { PageTitle } from "@/components/layout/PageTitle";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { useAuth } from "@/contexts/auth-context"
 import { useActiveSchoolId } from "@/hooks/useActiveSchoolId";
@@ -110,11 +111,8 @@ function SchoolAdminDashboardContent() {
   return (
     <div className="space-y-6">
       <div>
-        <h1 className="text-3xl font-bold tracking-tight flex items-center gap-2">
-          <School className="h-7 w-7" />
-          {profile?.school_name || "School Dashboard"}
-        </h1>
-        <p className="text-muted-foreground">
+        <PageTitle>{profile?.school_name || "School Dashboard"}</PageTitle>
+        <p className="text-sm text-muted-foreground">
           Welcome, {profile?.contact_person ?? "admin"}. Overview of students, transport, and operations for your school.
         </p>
       </div>

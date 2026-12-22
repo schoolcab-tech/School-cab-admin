@@ -1,4 +1,5 @@
 import { Badge } from "@/components/ui/badge";
+import { PageTitle } from "@/components/layout/PageTitle";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Separator } from "@/components/ui/separator";
@@ -130,10 +131,8 @@ export function DriverDetail() {
             Back to Drivers
           </Button>
           <div>
-            <h1 className="text-3xl font-bold">
-              {driver.name || "Driver Details"}
-            </h1>
-            <p className="text-muted-foreground">
+            <PageTitle>{driver.name || "Driver Details"}</PageTitle>
+            <p className="text-sm text-muted-foreground">
               Driver ID: {driver.driver_id}
             </p>
           </div>

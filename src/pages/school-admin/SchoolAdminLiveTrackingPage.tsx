@@ -1,10 +1,11 @@
 import { DashboardLayout } from "@/components/DashboardLayout";
+import { PageTitle } from "@/components/layout/PageTitle";
 import { LiveTrackingTabs } from "@/components/tracking/LiveTrackingTabs";
 import { useAuth } from "@/contexts/auth-context"
 import { useActiveSchoolId } from "@/hooks/useActiveSchoolId";
 import { useMySchoolAdmin } from "@/hooks/useSchoolAdmins";
 import { useSchool } from "@/hooks/useSchools";
-import { Activity, MapPin } from "lucide-react";
+import { MapPin } from "lucide-react";
 
 export default function SchoolAdminLiveTrackingPage() {
   return (
@@ -33,11 +34,8 @@ function Content() {
   return (
     <div className="space-y-6">
       <div>
-        <h1 className="text-3xl font-bold tracking-tight flex items-center gap-2">
-          <Activity className="h-7 w-7" />
-          Live Vehicle Tracking
-        </h1>
-        <p className="text-muted-foreground flex items-center gap-1">
+        <PageTitle>Live tracking</PageTitle>
+        <p className="text-sm text-muted-foreground flex items-center gap-1">
           <MapPin className="h-3 w-3" />
           Vehicles serving <strong>{profile?.school_name ?? school?.name ?? "your school"}</strong> — table view or
           live map. Updates every 15 seconds.

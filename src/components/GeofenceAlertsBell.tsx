@@ -4,7 +4,6 @@ import { MapPinOff } from "lucide-react";
 import { useNavigate } from "react-router-dom";
 import { toast } from "sonner";
 
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { useAuth } from "@/contexts/auth-context";
@@ -124,14 +123,11 @@ export function GeofenceAlertsBell() {
           title="Geofence alerts"
           aria-label={`Geofence alerts${count ? `, ${count} open` : ""}`}
         >
-          <MapPinOff className={`h-4 w-4 ${count ? "text-destructive" : ""}`} />
+          <MapPinOff className={count ? "text-destructive" : "text-muted-foreground"} />
           {count > 0 && (
-            <Badge
-              variant="destructive"
-              className="absolute -top-1 -right-1 h-5 min-w-5 rounded-full px-1 flex items-center justify-center text-xs"
-            >
+            <span className="absolute -right-0.5 -top-0.5 flex h-[18px] min-w-[18px] items-center justify-center rounded-full bg-destructive px-1 text-[11px] font-medium text-destructive-foreground">
               {count > 99 ? "99+" : count}
-            </Badge>
+            </span>
           )}
         </Button>
       </PopoverTrigger>

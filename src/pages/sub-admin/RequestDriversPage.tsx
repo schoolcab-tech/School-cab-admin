@@ -1,4 +1,5 @@
 import { DashboardLayout } from "@/components/DashboardLayout";
+import { PageTitle } from "@/components/layout/PageTitle";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -93,10 +94,7 @@ function RequestDriversContent() {
     <div className="space-y-6">
       <div className="flex justify-between items-center gap-4">
         <div>
-          <h1 className="text-3xl font-bold tracking-tight">Driver Requests</h1>
-          <p className="text-muted-foreground">
-            Request driver assignments or unassignments
-          </p>
+          <PageTitle>Driver requests</PageTitle>
         </div>
         <div className="flex gap-2">
         <Dialog open={isDialogOpen} onOpenChange={setIsDialogOpen}>
@@ -337,11 +335,11 @@ function RequestsTable({ requests }: { requests: any[] }) {
   const getStatusBadge = (status: string) => {
     switch (status) {
       case 'pending':
-        return <Badge variant="outline" className="bg-yellow-50"><Clock className="mr-1 h-3 w-3" />Pending</Badge>;
+        return <Badge variant="warning"><Clock className="mr-1 h-3 w-3" />Pending</Badge>;
       case 'approved':
-        return <Badge variant="outline" className="bg-green-50"><CheckCircle className="mr-1 h-3 w-3" />Approved</Badge>;
+        return <Badge variant="success"><CheckCircle className="mr-1 h-3 w-3" />Approved</Badge>;
       case 'rejected':
-        return <Badge variant="outline" className="bg-red-50"><XCircle className="mr-1 h-3 w-3" />Rejected</Badge>;
+        return <Badge variant="destructive"><XCircle className="mr-1 h-3 w-3" />Rejected</Badge>;
       case 'cancelled':
         return <Badge variant="outline" className="bg-gray-50">Cancelled</Badge>;
       default:

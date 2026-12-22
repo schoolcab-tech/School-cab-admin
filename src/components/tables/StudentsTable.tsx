@@ -596,12 +596,12 @@ export function StudentsTable({
                     />
                   </TableHead>
                 )}
-                <TableHead>Student Details</TableHead>
+                <TableHead>Student</TableHead>
                 {!schoolId && <TableHead>School</TableHead>}
                 <TableHead>Contact</TableHead>
-                <TableHead>Pickup Details</TableHead>
+                <TableHead>Pickup</TableHead>
                 <TableHead>Location</TableHead>
-                <TableHead>Assigned Driver</TableHead>
+                <TableHead>Driver</TableHead>
                 <TableHead>Status</TableHead>
                 <TableHead>Actions</TableHead>
               </TableRow>
@@ -730,7 +730,7 @@ export function StudentsTable({
                           );
                         })()
                       ) : (
-                        <Badge variant="outline">No Driver Assigned</Badge>
+                        <Badge variant="outline">No driver</Badge>
                       )}
                     </div>
                   </TableCell>

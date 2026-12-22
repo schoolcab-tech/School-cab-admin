@@ -1,4 +1,5 @@
 import { DashboardLayout } from "@/components/DashboardLayout";
+import { PageTitle } from "@/components/layout/PageTitle";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -32,7 +33,6 @@ import {
   Pencil,
   Plus,
   Search,
-  Truck,
   Users,
 } from "lucide-react";
 import { useMemo, useState } from "react";
@@ -183,16 +183,7 @@ function VehiclesContent({
     <div className="space-y-6">
       <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-4">
         <div>
-          <h1 className="text-3xl font-bold tracking-tight flex items-center gap-2">
-            <Truck className="h-7 w-7" />
-            {title}
-          </h1>
-          <p className="text-muted-foreground">
-            {description ??
-              (schoolId != null
-                ? "All vehicles serving your school. Status auto-refreshes every 30 seconds."
-                : "All registered vehicles in the fleet. Status auto-refreshes every 30 seconds.")}
-          </p>
+          <PageTitle>{title}</PageTitle>
         </div>
         <div className="flex flex-wrap items-center gap-2">
           {canManage && (

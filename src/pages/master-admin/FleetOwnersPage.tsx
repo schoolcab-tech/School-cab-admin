@@ -1,4 +1,5 @@
 import { DashboardLayout } from "@/components/DashboardLayout";
+import { PageTitle } from "@/components/layout/PageTitle";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
@@ -106,10 +107,7 @@ function FleetOwnersContent() {
     <div className="space-y-6">
       <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-4">
         <div>
-          <h1 className="text-3xl font-bold tracking-tight">Fleet Owners</h1>
-          <p className="text-muted-foreground">
-            Manage sub-admin fleet owners and their cab assignments
-          </p>
+          <PageTitle>Fleet owners</PageTitle>
         </div>
         <Button onClick={() => setIsFormOpen(true)}>
           <Plus className="mr-2 h-4 w-4" />
@@ -189,7 +187,7 @@ function FleetOwnersContent() {
                       </TableCell>
                       <TableCell>
                         {owner.is_active ? (
-                          <Badge className="bg-green-500">
+                          <Badge variant="success">
                             <CheckCircle className="h-3 w-3 mr-1" />
                             Active
                           </Badge>

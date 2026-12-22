@@ -1,4 +1,5 @@
 import { DashboardLayout } from "@/components/DashboardLayout";
+import { PageTitle } from "@/components/layout/PageTitle";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import {
@@ -21,7 +22,7 @@ import { useActiveSchoolId } from "@/hooks/useActiveSchoolId";
 import { useSchoolPayments } from "@/hooks/useSchoolPayments";
 import { ExportButton } from "@/components/ExportButton";
 import { format } from "date-fns";
-import { DollarSign, Loader2 } from "lucide-react";
+import { Loader2 } from "lucide-react";
 import { useMemo, useState } from "react";
 
 function formatCurrency(amount: number) {
@@ -90,13 +91,7 @@ export function SchoolAdminPaymentsContent() {
     <div className="space-y-6">
       <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-4">
         <div>
-          <h1 className="text-3xl font-bold tracking-tight flex items-center gap-2">
-            <DollarSign className="h-8 w-8" />
-            Payments & Fees
-          </h1>
-          <p className="text-muted-foreground">
-            View subscription payment status for students at your school.
-          </p>
+          <PageTitle>Payments</PageTitle>
         </div>
         <ExportButton
           headers={[

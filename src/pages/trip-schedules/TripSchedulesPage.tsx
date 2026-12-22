@@ -1,4 +1,5 @@
 import { DashboardLayout } from "@/components/DashboardLayout";
+import { PageTitle } from "@/components/layout/PageTitle";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -84,15 +85,7 @@ export function TripSchedulesContent({
     <div className="space-y-6">
       <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-4">
         <div>
-          <h1 className="text-3xl font-bold tracking-tight flex items-center gap-2">
-            <Clock className="h-8 w-8" />
-            Trip Schedules & Alerts
-          </h1>
-          <p className="text-muted-foreground">
-            {readOnly
-              ? "View expected trip start times and driver compliance for your school."
-              : "Configure expected trip start times and monitor driver compliance."}
-          </p>
+          <PageTitle>Trip schedules</PageTitle>
         </div>
         <ExportButton
           headers={[
@@ -763,9 +756,9 @@ function AlertsTab({
       case "pending":
         return <Badge variant="destructive">Pending</Badge>;
       case "acknowledged":
-        return <Badge className="bg-yellow-500 hover:bg-yellow-600">Acknowledged</Badge>;
+        return <Badge variant="warning">Acknowledged</Badge>;
       case "resolved":
-        return <Badge className="bg-green-600 hover:bg-green-700">Resolved</Badge>;
+        return <Badge variant="success">Resolved</Badge>;
       default:
         return <Badge variant="secondary">{status}</Badge>;
     }
@@ -882,12 +875,12 @@ function AlertsTab({
                             </Badge>
                           )}
                           {summary.acknowledged > 0 && (
-                            <Badge className="bg-yellow-500 hover:bg-yellow-600 text-xs">
+                            <Badge variant="warning">
                               {summary.acknowledged} ack
                             </Badge>
                           )}
                           {summary.resolved > 0 && (
-                            <Badge className="bg-green-600 hover:bg-green-700 text-xs">
+                            <Badge variant="success">
                               {summary.resolved} resolved
                             </Badge>
                           )}
@@ -1101,9 +1094,9 @@ function DriverHistoryDialog({
       case "pending":
         return <Badge variant="destructive">Pending</Badge>;
       case "acknowledged":
-        return <Badge className="bg-yellow-500 hover:bg-yellow-600">Acknowledged</Badge>;
+        return <Badge variant="warning">Acknowledged</Badge>;
       case "resolved":
-        return <Badge className="bg-green-600 hover:bg-green-700">Resolved</Badge>;
+        return <Badge variant="success">Resolved</Badge>;
       default:
         return <Badge variant="secondary">{status}</Badge>;
     }

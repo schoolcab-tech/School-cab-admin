@@ -4,6 +4,7 @@ import { Check, CheckCheck, History, Loader2, MapPin, Phone, RefreshCw } from "l
 import { toast } from "sonner";
 
 import { DashboardLayout } from "@/components/DashboardLayout";
+import { PageTitle } from "@/components/layout/PageTitle";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -93,11 +94,11 @@ export default function OpsAlertsPage() {
       <div className="space-y-6">
         <div className="flex flex-wrap items-start justify-between gap-4">
           <div>
-            <h1 className="text-2xl font-bold">Alerts</h1>
-            <p className="text-sm text-muted-foreground">
-              Checked every 5 minutes. An alert not acknowledged after 3 checks moves to the owner's manager, then to management.
-              It closes by itself once the problem is gone.
-            </p>
+            <PageTitle
+              help="Checked every 5 minutes. An alert not acknowledged after 3 checks moves to the owner's manager, then to management. It closes by itself once the problem is gone."
+            >
+              Ops alerts
+            </PageTitle>
           </div>
           <div className="flex items-center gap-3">
             <Badge variant={openCount ? "destructive" : "secondary"}>{openCount} open</Badge>

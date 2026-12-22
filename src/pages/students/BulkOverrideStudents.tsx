@@ -1,5 +1,6 @@
 import { useState, useRef } from 'react';
 import { DashboardLayout } from '@/components/DashboardLayout';
+import { PageTitle } from "@/components/layout/PageTitle";
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
@@ -15,7 +16,6 @@ import {
   ArrowLeft,
   Loader2,
   Info,
-  RefreshCw,
 } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import { toast } from 'sonner';
@@ -208,13 +208,11 @@ function BulkOverrideContent() {
           <ArrowLeft className="h-5 w-5" />
         </Button>
         <div>
-          <h1 className="text-3xl font-bold tracking-tight flex items-center gap-2">
-            <RefreshCw className="h-8 w-8" />
-            Bulk Student Override
-          </h1>
-          <p className="text-muted-foreground">
-            Override driver assignments, fares, and pickup or drop times for multiple students at once
-          </p>
+          <PageTitle
+            help="Override driver assignments, fares, and pickup or drop times for multiple students at once"
+          >
+            Change many students
+          </PageTitle>
         </div>
       </div>
 

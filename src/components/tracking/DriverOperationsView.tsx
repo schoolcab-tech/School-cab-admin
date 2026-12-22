@@ -27,7 +27,6 @@ import {
 } from "@/components/ui/table";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import {
-  Car,
   ChevronRight,
   Loader2,
   RefreshCw,
@@ -180,30 +179,30 @@ export function DriverOperationsView({
 
   return (
     <div className="space-y-4">
-      <div className="grid gap-3 grid-cols-2 md:grid-cols-4 lg:grid-cols-7">
-        <SummaryCard label="All Drivers" value={summary.total} />
-        <SummaryCard label="On Trip" value={summary.on_trip} accent="text-blue-600" />
-        <SummaryCard label="Active (Idle)" value={summary.online} accent="text-green-600" />
-        <SummaryCard label="Live GPS" value={summary.live_gps} accent="text-emerald-600" />
-        <SummaryCard label="Has Next Stop" value={summary.has_next} accent="text-orange-600" />
-        <SummaryCard label="Completed Today" value={summary.completed_today} accent="text-purple-600" />
-        <SummaryCard label="Inactive" value={summary.inactive} accent="text-muted-foreground" />
-      </div>
-
       <Tabs
         value={statusFilter}
         onValueChange={(v) => setStatusFilter(v as StatusFilter)}
       >
-        <TabsList className="flex flex-wrap h-auto gap-1">
-          <TabsTrigger value="all">All statuses</TabsTrigger>
-          <TabsTrigger value="on_trip">On Trip</TabsTrigger>
-          <TabsTrigger value="online">Active</TabsTrigger>
-          <TabsTrigger value="completed_today">Completed</TabsTrigger>
-          <TabsTrigger value="inactive">Inactive</TabsTrigger>
+        <TabsList className="h-auto min-h-9 flex-wrap justify-start gap-1">
+          <TabsTrigger value="all">
+            All <TabCount value={summary.total} />
+          </TabsTrigger>
+          <TabsTrigger value="on_trip">
+            On a trip <TabCount value={summary.on_trip} />
+          </TabsTrigger>
+          <TabsTrigger value="online">
+            Active <TabCount value={summary.online} />
+          </TabsTrigger>
+          <TabsTrigger value="completed_today">
+            Completed <TabCount value={summary.completed_today} />
+          </TabsTrigger>
+          <TabsTrigger value="inactive">
+            Inactive <TabCount value={summary.inactive} />
+          </TabsTrigger>
         </TabsList>
       </Tabs>
 
-      <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-4 xl:grid-cols-5">
+      <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-4 xl:grid-cols-6">
         <FilterSelect
           label="Trip type"
           value={tripTypeFilter}
@@ -221,7 +220,7 @@ export function DriverOperationsView({
           onChange={(v) => setGpsFilter(v as GpsFilter)}
           options={[
             { value: "all", label: "All GPS" },
-            { value: "live", label: "Live only" },
+            { value: "live", label: `Live only (${summary.live_gps})` },
             { value: "offline", label: "Offline only" },
           ]}
         />
@@ -231,7 +230,7 @@ export function DriverOperationsView({
           onChange={(v) => setPendingFilter(v as PendingFilter)}
           options={[
             { value: "all", label: "All" },
-            { value: "has_next", label: "Has next stop" },
+            { value: "has_next", label: `Has next stop (${summary.has_next})` },
             { value: "no_pending", label: "Trip, no pending" },
           ]}
         />
@@ -274,14 +273,7 @@ export function DriverOperationsView({
 
       <Card>
         <CardHeader className="pb-2">
-          <CardTitle className="text-base flex items-center gap-2">
-            <Car className="h-4 w-4" />
-            Drivers ({filtered.length})
-          </CardTitle>
-          <p className="text-xs text-muted-foreground">
-            Click a row to open the full tracking page with map, timeline, and all stops. Refreshes
-            every {Math.round(refetchInterval / 1000)}s.
-          </p>
+          <CardTitle>Drivers ({filtered.length})</CardTitle>
         </CardHeader>
         <CardContent className="p-0">
           <div className="overflow-x-auto max-h-[560px] overflow-y-auto">
@@ -482,21 +474,6 @@ function FilterSelect({
   );
 }
 
-function SummaryCard({
-  label,
-  value,
-  accent,
-}: {
-  label: string;
-  value: number;
-  accent?: string;
-}) {
-  return (
-    <Card>
-      <CardContent className="py-3 px-2 text-center">
-        <div className={`text-xl font-bold ${accent ?? ""}`}>{value}</div>
-        <div className="text-[10px] text-muted-foreground">{label}</div>
-      </CardContent>
-    </Card>
-  );
+function TabCount({ value }: { value: number }) {
+  return <span className="ml-1.5 tabular-nums text-muted-foreground">{value}</span>;
 }

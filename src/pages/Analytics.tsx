@@ -1,4 +1,5 @@
 import { DashboardLayout } from "@/components/DashboardLayout";
+import { PageTitle } from "@/components/layout/PageTitle";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -53,12 +54,7 @@ export default function Analytics() {
       <div className="space-y-6">
         <div className="flex items-center justify-between">
           <div>
-            <h1 className="text-3xl font-bold tracking-tight">
-              Analytics & Reports
-            </h1>
-            <p className="text-muted-foreground">
-              View detailed analytics, revenue reports, and performance metrics.
-            </p>
+            <PageTitle>Analytics</PageTitle>
           </div>
           <Button>
             <Download className="h-4 w-4 mr-2" />

@@ -1,231 +1,101 @@
-import { Avatar, AvatarFallback } from "@/components/ui/avatar";
-import { Badge } from "@/components/ui/badge";
+import { formatDistanceToNow } from "date-fns";
+import {
+  Bell,
+  CalendarCheck,
+  CircleAlert,
+  IndianRupee,
+  Settings2,
+  Star,
+  UserCheck,
+  type LucideIcon,
+} from "lucide-react";
+import { useState } from "react";
+import { Link } from "react-router-dom";
+
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import {
-  getAllNotifications,
-  markNotificationAsRead,
-} from "@/services/notificationService";
-import { formatDistanceToNow } from "date-fns";
-import { ArrowRight, Loader2 } from "lucide-react";
-import { useEffect, useState } from "react";
-import { useNavigate } from "react-router-dom";
+import { Skeleton } from "@/components/ui/skeleton";
+import { useSimpleQuery } from "@/hooks/useSimpleQuery";
+import { cn } from "@/lib/utils";
+import { getAllNotifications, markNotificationAsRead } from "@/services/notificationService";
 
-interface Notification {
-  notification_id: number;
-  user_id: string;
-  type: string;
-  title: string;
-  message: string;
-  is_read: boolean;
-  created_at: string;
-  read_at: string | null;
-}
+const SHOWN = 6;
 
-interface ActivityItem {
-  id: string;
-  type: string;
-  title: string;
-  description: string;
-  timestamp: Date;
-  status: "read" | "unread";
-  user?: {
-    name: string;
-    avatar?: string;
-  };
-}
-
-const getStatusColor = (status: string) => {
-  switch (status) {
-    case "read":
-      return "outline";
-    case "unread":
-      return "default";
-    default:
-      return "secondary";
-  }
-};
-
-const getTypeIcon = (type: string) => {
-  switch (type.toLowerCase()) {
-    case "booking":
-      return "🚗";
-    case "driver_approval":
-    case "driver":
-      return "✅";
-    case "payment":
-      return "💰";
-    case "review":
-      return "⭐";
-    case "system":
-      return "⚙️";
-    case "alert":
-      return "🚨";
-    case "info":
-      return "ℹ️";
-    default:
-      return "📋";
-  }
+const TYPE_ICONS: Record<string, LucideIcon> = {
+  booking: CalendarCheck,
+  driver: UserCheck,
+  driver_approval: UserCheck,
+  payment: IndianRupee,
+  review: Star,
+  system: Settings2,
+  alert: CircleAlert,
 };
 
 export function RecentActivity() {
-  const [notifications, setNotifications] = useState<ActivityItem[]>([]);
-  const [loading, setLoading] = useState(true);
-  const navigate = useNavigate();
+  const { data, isLoading, error } = useSimpleQuery(() => getAllNotifications(SHOWN), []);
+  const [readHere, setReadHere] = useState<Set<number>>(new Set());
+  const notifications = data ?? [];
 
-  useEffect(() => {
-    fetchNotifications();
-  }, []);
-
-  const fetchNotifications = async () => {
+  const markAsRead = async (id: number) => {
     try {
-      const data = await getAllNotifications(5); // Limit to 5 notifications for dashboard
-
-      if (data) {
-        const activityItems: ActivityItem[] = data.map(
-          (notification: Notification) => ({
-            id: notification.notification_id.toString(),
-            type: notification.type,
-            title: notification.title,
-            description: notification.message,
-            timestamp: new Date(notification.created_at),
-            status: notification.is_read ? "read" : "unread",
-          })
-        );
-
-        setNotifications(activityItems);
-      }
-    } catch (error) {
-      console.error("Error fetching notifications:", error);
-    } finally {
-      setLoading(false);
+      await markNotificationAsRead(id);
+      setReadHere((prev) => new Set(prev).add(id));
+    } catch (err) {
+      console.error("Error marking notification as read:", err);
     }
   };
 
-  const markAsRead = async (notificationId: string) => {
-    try {
-      await markNotificationAsRead(parseInt(notificationId));
-
-      // Update local state
-      setNotifications((prev) =>
-        prev.map((item) =>
-          item.id === notificationId
-            ? { ...item, status: "read" as const }
-            : item
-        )
-      );
-    } catch (error) {
-      console.error("Error marking notification as read:", error);
-    }
-  };
   return (
-    <Card className="h-fit">
-      <CardHeader>
-        <div className="flex items-center justify-between">
-          <CardTitle className="text-lg font-semibold">
-            Recent Activity
-          </CardTitle>
-          <Button
-            variant="ghost"
-            size="sm"
-            onClick={() => navigate("/notifications")}
-            className="text-muted-foreground hover:text-foreground"
-          >
-            See All
-            <ArrowRight className="h-4 w-4 ml-1" />
-          </Button>
-        </div>
+    <Card>
+      <CardHeader className="flex-row items-center justify-between space-y-0">
+        <CardTitle>Recent activity</CardTitle>
+        <Button asChild variant="link" size="sm" className="h-auto p-0">
+          <Link to="/notifications">See all</Link>
+        </Button>
       </CardHeader>
-      <CardContent className="space-y-4">
-        {loading ? (
-          <div className="flex items-center justify-center py-8">
-            <Loader2 className="h-6 w-6 animate-spin" />
+      <CardContent className="px-2 pb-2">
+        {isLoading && !data ? (
+          <div className="space-y-4 px-3 pb-3">
+            {[0, 1, 2].map((row) => (
+              <Skeleton key={row} className="h-9 w-full" />
+            ))}
           </div>
         ) : notifications.length === 0 ? (
-          <div className="text-center py-8">
-            <p className="text-sm text-muted-foreground">
-              No recent notifications
-            </p>
-          </div>
+          <p className="px-3 pb-5 text-sm text-muted-foreground">
+            {error ? "Recent activity could not be loaded. Reload the page to try again." : "Nothing new yet."}
+          </p>
         ) : (
-          <>
-            {notifications.map((activity) => (
-              <div
-                key={activity.id}
-                className={`flex items-start gap-3 p-3 rounded-lg border transition-colors cursor-pointer ${
-                  activity.status === "unread"
-                    ? "bg-primary/5 border-primary/20 hover:bg-primary/10"
-                    : "bg-muted/20 hover:bg-muted/40"
-                }`}
-                onClick={() =>
-                  activity.status === "unread" && markAsRead(activity.id)
-                }
-              >
-                <div className="text-lg">{getTypeIcon(activity.type)}</div>
-
-                <div className="flex-1 min-w-0">
-                  <div className="flex items-center gap-2">
-                    <p
-                      className={`text-sm truncate ${
-                        activity.status === "unread"
-                          ? "font-semibold text-foreground"
-                          : "font-medium text-foreground"
-                      }`}
-                    >
-                      {activity.title}
-                    </p>
-                    <Badge
-                      variant={getStatusColor(activity.status)}
-                      className="text-xs"
-                    >
-                      {activity.status}
-                    </Badge>
-                  </div>
-
-                  <p className="text-xs text-muted-foreground mt-1 line-clamp-2">
-                    {activity.description}
-                  </p>
-
-                  <div className="flex items-center gap-2 mt-2">
-                    {activity.user && (
-                      <div className="flex items-center gap-1">
-                        <Avatar className="h-4 w-4">
-                          <AvatarFallback className="text-xs">
-                            {activity.user.name
-                              .split(" ")
-                              .map((n) => n[0])
-                              .join("")}
-                          </AvatarFallback>
-                        </Avatar>
-                        <span className="text-xs text-muted-foreground">
-                          {activity.user.name}
-                        </span>
-                      </div>
-                    )}
-                    <span className="text-xs text-muted-foreground">
-                      {formatDistanceToNow(activity.timestamp, {
-                        addSuffix: true,
-                      })}
+          <ul>
+            {notifications.map((item) => {
+              const unread = !item.is_read && !readHere.has(item.notification_id);
+              const Icon = TYPE_ICONS[item.type.toLowerCase()] ?? Bell;
+              return (
+                <li key={item.notification_id}>
+                  <button
+                    type="button"
+                    disabled={!unread}
+                    title={unread ? "Mark as read" : undefined}
+                    onClick={() => markAsRead(item.notification_id)}
+                    className="flex w-full items-start gap-3 rounded-md px-3 py-2.5 text-left outline-none enabled:hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring"
+                  >
+                    <Icon className="mt-0.5 h-4 w-4 shrink-0 text-muted-foreground" />
+                    <span className="min-w-0 flex-1">
+                      <span className={cn("block truncate text-sm", unread && "font-semibold")}>{item.title}</span>
+                      <span className="line-clamp-1 text-[13px] text-muted-foreground">{item.message}</span>
                     </span>
-                  </div>
-                </div>
-              </div>
-            ))}
-
-            {notifications.length === 5 && (
-              <div className="pt-2 border-t">
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  onClick={() => navigate("/notifications")}
-                  className="w-full text-sm text-muted-foreground hover:text-foreground"
-                >
-                  View All Notifications
-                  <ArrowRight className="h-4 w-4 ml-1" />
-                </Button>
-              </div>
-            )}
-          </>
+                    <span className="flex shrink-0 items-center gap-2 text-[13px] text-muted-foreground">
+                      {formatDistanceToNow(new Date(item.created_at), { addSuffix: true })}
+                      <span
+                        aria-hidden
+                        className={cn("h-2 w-2 rounded-full", unread ? "bg-primary" : "bg-transparent")}
+                      />
+                    </span>
+                    {unread && <span className="sr-only">Unread</span>}
+                  </button>
+                </li>
+              );
+            })}
+          </ul>
         )}
       </CardContent>
     </Card>

@@ -1,4 +1,5 @@
 import { DashboardLayout } from "@/components/DashboardLayout";
+import { PageTitle } from "@/components/layout/PageTitle";
 import { ParentCallingCsvImport } from "@/components/parent-calling/ParentCallingCsvImport";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
@@ -459,11 +460,11 @@ export default function ParentCallingLeadsPage() {
       <div className="space-y-6">
         <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-4">
           <div>
-            <h1 className="text-3xl font-bold tracking-tight">Parent calling</h1>
-            <p className="text-muted-foreground">
-              Every SchoolCab parent call. Hot means they agreed to the link — send it yourself.
-              Warm: call in 2–3 days. Human callback: within 24 hours. Do not call: drop the number.
-            </p>
+            <PageTitle
+              help="Every SchoolCab parent call. Hot means they agreed to the link — send it yourself. Warm: call in 2–3 days. Human callback: within 24 hours. Do not call: drop the number."
+            >
+              Parent calling
+            </PageTitle>
           </div>
           <div className="flex flex-wrap items-center gap-3">
           <ParentCallingCsvImport onApplied={reload} />

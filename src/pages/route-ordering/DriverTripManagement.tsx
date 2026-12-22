@@ -1,4 +1,5 @@
 import { DashboardLayout } from "@/components/DashboardLayout";
+import { PageTitle } from "@/components/layout/PageTitle";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -299,10 +300,8 @@ export function DriverTripManagementContent({
             <ArrowLeft className="h-5 w-5" />
           </Button>
           <div className="flex-1">
-            <h1 className="text-3xl font-bold tracking-tight">
-              Manage Trips
-            </h1>
-            <p className="text-muted-foreground">
+            <PageTitle>Manage trips</PageTitle>
+            <p className="text-sm text-muted-foreground">
               {driverName} &middot; {schoolName} &middot; Cab Capacity:{" "}
               <span className="font-semibold">{cabCapacity} seats</span>
             </p>

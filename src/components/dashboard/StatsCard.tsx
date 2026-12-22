@@ -1,81 +1,55 @@
-import { Card, CardContent, CardHeader } from "@/components/ui/card"
-import { Badge } from "@/components/ui/badge"
-import { LucideIcon } from "lucide-react"
+import type { ReactNode } from "react"
+import { Link } from "react-router-dom"
+
+import { Skeleton } from "@/components/ui/skeleton"
 import { cn } from "@/lib/utils"
+
+type Tone = "default" | "success" | "warning" | "destructive"
 
 interface StatsCardProps {
   title: string
-  value: string | number
-  change?: {
-    value: number
-    period: string
-  }
-  icon: LucideIcon
-  trend?: "up" | "down" | "neutral"
-  variant?: "default" | "success" | "warning" | "destructive"
+  value: ReactNode
+  /** One short line under the number. */
+  note?: ReactNode
+  /** Colours the note. Use it only when the note is good or bad news. */
+  tone?: Tone
+  /** Where the card leads when clicked. */
+  to?: string
+  loading?: boolean
 }
 
-const variantStyles = {
-  default: "bg-primary/10 text-primary border-primary/20",
-  success: "bg-success/10 text-success border-success/20", 
-  warning: "bg-warning/10 text-warning border-warning/20",
-  destructive: "bg-destructive/10 text-destructive border-destructive/20"
+const NOTE_TONES: Record<Tone, string> = {
+  default: "text-muted-foreground",
+  success: "text-success",
+  warning: "text-warning",
+  destructive: "text-destructive",
 }
 
-export function StatsCard({ 
-  title, 
-  value, 
-  change, 
-  icon: Icon, 
-  trend = "neutral",
-  variant = "default" 
-}: StatsCardProps) {
-  const getTrendColor = () => {
-    switch (trend) {
-      case "up": return "text-success"
-      case "down": return "text-destructive" 
-      default: return "text-muted-foreground"
-    }
-  }
+/** The number card used across the panel: a label, one number and one short note. */
+export function StatsCard({ title, value, note, tone = "default", to, loading }: StatsCardProps) {
+  const className = "block rounded-lg border bg-card px-4 py-3.5 shadow-card"
+  const body = (
+    <>
+      <p className="text-[13px] font-medium text-muted-foreground">{title}</p>
+      {loading ? (
+        <Skeleton className="mt-1.5 h-7 w-16" />
+      ) : (
+        <p className="mt-0.5 text-[26px] font-semibold leading-9 tabular-nums">{value}</p>
+      )}
+      {note && <p className={cn("text-[13px]", loading ? "text-muted-foreground" : NOTE_TONES[tone])}>{note}</p>}
+    </>
+  )
 
-  const getTrendSymbol = () => {
-    switch (trend) {
-      case "up": return "+"
-      case "down": return "-"
-      default: return ""
-    }
-  }
-
+  if (!to) return <div className={className}>{body}</div>
   return (
-    <Card className="transition-all duration-200 hover:shadow-md">
-      <CardHeader className="pb-3">
-        <div className="flex items-center justify-between">
-          <p className="text-sm font-medium text-muted-foreground">{title}</p>
-          <div className={cn(
-            "flex h-10 w-10 items-center justify-center rounded-lg border",
-            variantStyles[variant]
-          )}>
-            <Icon className="h-5 w-5" />
-          </div>
-        </div>
-      </CardHeader>
-      <CardContent className="pt-0">
-        <div className="flex items-end justify-between">
-          <div>
-            <div className="text-2xl font-bold tracking-tight">{value}</div>
-            {change && (
-              <div className="flex items-center gap-1 mt-1">
-                <span className={cn("text-sm font-medium", getTrendColor())}>
-                  {getTrendSymbol()}{Math.abs(change.value)}%
-                </span>
-                <span className="text-xs text-muted-foreground">
-                  {change.period}
-                </span>
-              </div>
-            )}
-          </div>
-        </div>
-      </CardContent>
-    </Card>
+    <Link
+      to={to}
+      className={cn(
+        className,
+        "outline-none transition-colors hover:border-primary/40 focus-visible:ring-2 focus-visible:ring-ring"
+      )}
+    >
+      {body}
+    </Link>
   )
 }

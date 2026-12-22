@@ -1,4 +1,5 @@
 import { DashboardLayout } from "@/components/DashboardLayout";
+import { PageTitle } from "@/components/layout/PageTitle";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
@@ -215,11 +216,7 @@ function EditStudentContent() {
           <ArrowLeft className="h-5 w-5" />
         </Button>
         <div>
-          <h1 className="text-3xl font-bold tracking-tight flex items-center gap-2">
-            <Edit className="h-8 w-8" />
-            Edit Student
-          </h1>
-          <p className="text-muted-foreground">Update student information</p>
+          <PageTitle>Edit student</PageTitle>
         </div>
       </div>
 

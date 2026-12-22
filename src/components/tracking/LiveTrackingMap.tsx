@@ -25,8 +25,6 @@ import {
   Clock,
   Copy,
   Loader2,
-  MapPin,
-  Navigation,
   RefreshCw,
   Route,
   X,
@@ -34,7 +32,9 @@ import {
 import { Button } from "@/components/ui/button";
 import { toast } from "sonner";
 import { Link } from "react-router-dom";
+import { cn } from "@/lib/utils";
 import { LiveStreamViewer } from "./LiveStreamViewer";
+import { pointsToFit, withoutOutliers, type LatLng } from "./mapBounds";
 
 /* ── Marker icons ─────────────────────────────────────────────────── */
 
@@ -111,6 +111,17 @@ function FitBounds({ points, trigger }: { points: [number, number][]; trigger: n
   return null;
 }
 
+/** Leaflet only follows window resizes, so tell it when the side panel opens or closes. */
+function FollowContainerSize() {
+  const map = useMap();
+  useEffect(() => {
+    const observer = new ResizeObserver(() => map.invalidateSize());
+    observer.observe(map.getContainer());
+    return () => observer.disconnect();
+  }, [map]);
+  return null;
+}
+
 function PanToDriver({ driver }: { driver: DriverLiveLocation | null }) {
   const map = useMap();
   useEffect(() => {
@@ -133,6 +144,14 @@ export interface LiveTrackingMapProps {
   refetchInterval?: number;
 }
 
+const STATUS_LABELS = {
+  on_trip: "On a trip",
+  online: "Online",
+  inactive: "Offline",
+} as const;
+
+const DEFAULT_CENTER: LatLng = [28.4595, 77.0266];
+
 const driverDisplayStatus = (d: DriverLiveLocation): "online" | "on_trip" | "inactive" => {
   if (!d.is_live) return "inactive";
   if (d.status === "on_trip") return "on_trip";
@@ -147,7 +166,7 @@ export function LiveTrackingMap({
   refetchInterval = 15000,
 }: LiveTrackingMapProps) {
   const [selectedDriverId, setSelectedDriverId] = useState<number | null>(null);
-  const [hideInactive, setHideInactive] = useState(false);
+  const [showOffline, setShowOffline] = useState(false);
   const [showAllStops, setShowAllStops] = useState(false);
   const [fitTrigger, setFitTrigger] = useState(0);
 
@@ -204,8 +223,12 @@ export function LiveTrackingMap({
   }, [drivers, driverIds]);
 
   const visibleDrivers = useMemo(
-    () => (hideInactive ? scopedDrivers.filter((d) => d.is_live) : scopedDrivers),
-    [scopedDrivers, hideInactive]
+    () =>
+      showOffline
+        ? scopedDrivers
+        : // The selected cab stays on the map even if it goes quiet.
+          scopedDrivers.filter((d) => d.is_live || d.driver_id === selectedDriverId),
+    [scopedDrivers, showOffline, selectedDriverId]
   );
 
   const visibleStops = useMemo(() => {
@@ -217,32 +240,34 @@ export function LiveTrackingMap({
   }, [tripStops, showAllStops, selectedDriverId]);
 
   const summary = useMemo(() => {
-    const live = scopedDrivers.filter((d) => d.is_live).length;
-    const onTrip = scopedDrivers.filter((d) => d.is_live && d.status === "on_trip").length;
-    const online = scopedDrivers.filter((d) => d.is_live && d.status === "online").length;
-    const inactive = scopedDrivers.length - live;
+    const live = scopedDrivers.filter((d) => d.is_live);
+    const onTrip = live.filter((d) => d.status === "on_trip").length;
+    const liveIds = new Set(live.map((d) => d.driver_id));
+    const shownIds = driverIds?.length ? new Set(driverIds) : null;
     return {
-      live,
       onTrip,
-      online,
-      inactive,
-      total: scopedDrivers.length,
-      activeTrips: activeTrips.length,
+      online: live.length - onTrip,
+      offline: scopedDrivers.length - live.length,
+      silentTrips: activeTrips.filter(
+        (trip) => !liveIds.has(trip.driver_id) && (!shownIds || shownIds.has(trip.driver_id))
+      ).length,
     };
-  }, [scopedDrivers, activeTrips]);
+  }, [scopedDrivers, activeTrips, driverIds]);
 
-  const fitPoints = useMemo<[number, number][]>(() => {
-    const pts: [number, number][] = visibleDrivers.map((d) => [d.latitude, d.longitude]);
-    if (schoolCenter) pts.push([schoolCenter.latitude, schoolCenter.longitude]);
-    return pts;
-  }, [visibleDrivers, schoolCenter]);
-
-  const center: [number, number] =
-    schoolCenter
-      ? [schoolCenter.latitude, schoolCenter.longitude]
-      : visibleDrivers[0]
-      ? [visibleDrivers[0].latitude, visibleDrivers[0].longitude]
-      : [28.4595, 77.0266];
+  const schoolPoint = useMemo<LatLng[]>(
+    () => (schoolCenter ? [[schoolCenter.latitude, schoolCenter.longitude]] : []),
+    [schoolCenter]
+  );
+  const fitPoints = useMemo<LatLng[]>(
+    () => [
+      ...(showOffline
+        ? withoutOutliers(visibleDrivers.map((d): LatLng => [d.latitude, d.longitude]))
+        : pointsToFit(scopedDrivers)),
+      ...schoolPoint,
+    ],
+    [showOffline, visibleDrivers, scopedDrivers, schoolPoint]
+  );
+  const center = schoolPoint[0] ?? fitPoints[0] ?? DEFAULT_CENTER;
 
   const handleRefresh = () => {
     refetchDrivers();
@@ -279,149 +304,144 @@ export function LiveTrackingMap({
 
   return (
     <div className="space-y-4">
-      <div className="grid gap-3 grid-cols-2 md:grid-cols-5">
-        <SummaryCard label="Total" value={summary.total} />
-        <SummaryCard label="Live" value={summary.live} accent="text-green-600" />
-        <SummaryCard label="On Trip" value={summary.onTrip} accent="text-blue-600" />
-        <SummaryCard label="Inactive" value={summary.inactive} accent="text-muted-foreground" />
-        <SummaryCard label="Active Trips" value={summary.activeTrips} accent="text-orange-600" />
+      <div className="flex flex-wrap items-center gap-x-5 gap-y-2 text-sm">
+        <MapCount color={COLORS.on_trip} value={summary.onTrip} label="on a trip" />
+        <MapCount color={COLORS.online} value={summary.online} label="online" />
+        <MapCount color={COLORS.inactive} value={summary.offline} label="offline" />
+        {summary.silentTrips > 0 && (
+          <span className="font-medium text-destructive">
+            {summary.silentTrips} on a trip with no signal
+          </span>
+        )}
+        <div className="flex flex-wrap items-center gap-x-5 gap-y-2 md:ml-auto">
+          <div className="flex items-center gap-2">
+            <Switch
+              id="show-offline"
+              checked={showOffline}
+              onCheckedChange={(checked) => {
+                setShowOffline(checked);
+                setFitTrigger((n) => n + 1);
+              }}
+            />
+            <Label htmlFor="show-offline" className="cursor-pointer font-normal">
+              Show offline cabs
+            </Label>
+          </div>
+          <div className="flex items-center gap-2">
+            <Switch id="show-all-stops" checked={showAllStops} onCheckedChange={setShowAllStops} />
+            <Label htmlFor="show-all-stops" className="cursor-pointer font-normal">
+              Show all stops
+            </Label>
+          </div>
+          <div className="flex gap-2">
+            <Button variant="outline" size="sm" onClick={() => setFitTrigger((n) => n + 1)}>
+              Fit cabs
+            </Button>
+            <Button
+              variant="outline"
+              size="icon"
+              className="h-8 w-8"
+              onClick={handleRefresh}
+              aria-label="Refresh locations"
+              title={`Refreshes by itself every ${Math.round(refetchInterval / 1000)} seconds`}
+            >
+              <RefreshCw />
+            </Button>
+          </div>
+        </div>
       </div>
 
-      <div className="flex flex-wrap items-center gap-4 rounded-lg border bg-muted/30 px-4 py-3">
-        <div className="flex items-center gap-2">
-          <Switch id="hide-inactive" checked={hideInactive} onCheckedChange={setHideInactive} />
-          <Label htmlFor="hide-inactive" className="text-sm cursor-pointer">
-            Hide inactive
-          </Label>
-        </div>
-        <div className="flex items-center gap-2">
-          <Switch id="show-all-stops" checked={showAllStops} onCheckedChange={setShowAllStops} />
-          <Label htmlFor="show-all-stops" className="text-sm cursor-pointer">
-            Show stops for all on-trip drivers
-          </Label>
-        </div>
-        <Button
-          variant="ghost"
-          size="sm"
-          className="ml-auto"
-          onClick={() => setFitTrigger((n) => n + 1)}
-        >
-          Fit all drivers
-        </Button>
-      </div>
-
-      <div className="grid gap-4 lg:grid-cols-[1fr_340px]">
-        <Card>
-          <CardHeader className="pb-3">
-            <div className="flex items-center justify-between">
-              <CardTitle className="flex items-center gap-2 text-base">
-                <MapPin className="h-4 w-4" />
-                Live Vehicle Locations
-              </CardTitle>
-              <Button variant="outline" size="sm" onClick={handleRefresh}>
-                <RefreshCw className="mr-1 h-3 w-3" />
-                Refresh
-              </Button>
+      <div className={cn("grid gap-4", selectedDriver && "lg:grid-cols-[minmax(0,1fr)_340px]")}>
+        <div className="relative isolate h-[calc(100vh-15.5rem)] min-h-[420px] overflow-hidden rounded-lg border bg-card shadow-card">
+          {visibleDrivers.length === 0 && (
+            <div className="absolute inset-x-0 top-3 z-[1000] flex justify-center px-14">
+              <p role="status" className="rounded-md border bg-card px-3 py-2 text-center text-sm shadow-card">
+                {scopedDrivers.length === 0
+                  ? "No cab has sent its location yet."
+                  : "No cab is sending its location right now. Turn on “Show offline cabs” to see where each was last."}
+              </p>
             </div>
-            <p className="text-xs text-muted-foreground">
-              Auto-refreshes every {Math.round(refetchInterval / 1000)}s. Click a driver to trace
-              pickups and live coordinates.
-            </p>
-          </CardHeader>
-          <CardContent>
-            {visibleDrivers.length === 0 ? (
-              <div className="flex flex-col items-center justify-center gap-2 rounded-lg border border-dashed py-16 text-center">
-                <Car className="h-10 w-10 text-muted-foreground/50" />
-                <p className="font-medium">No drivers reporting location yet</p>
-                <p className="text-sm text-muted-foreground max-w-sm">
-                  Drivers appear here once the driver app uploads GPS to{" "}
-                  <code className="text-xs">driver_locations</code>.
-                  {hideInactive && drivers.length > 0
-                    ? " Try turning off “Hide inactive”."
-                    : null}
-                </p>
-              </div>
-            ) : (
-              <div className="rounded-lg overflow-hidden border" style={{ height: 520 }}>
-                <MapContainer
-                  center={center}
-                  zoom={12}
-                  style={{ height: "100%", width: "100%" }}
-                  scrollWheelZoom={true}
-                >
-                  <TileLayer
-                    attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>'
-                    url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
-                  />
-                  <FitBounds points={fitPoints} trigger={fitTrigger} />
-                  <PanToDriver driver={selectedDriver} />
+          )}
+          <MapContainer
+            className="quiet-map"
+            center={center}
+            zoom={12}
+            style={{ height: "100%", width: "100%" }}
+            scrollWheelZoom={true}
+          >
+            <TileLayer
+              attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>'
+              url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
+            />
+            <FollowContainerSize />
+            <FitBounds points={fitPoints} trigger={fitTrigger} />
+            <PanToDriver driver={selectedDriver} />
 
-                  {schoolCenter && (
-                    <Marker
-                      position={[schoolCenter.latitude, schoolCenter.longitude]}
-                      icon={schoolIcon}
-                    >
-                      <Popup>
-                        <strong>{schoolCenter.name}</strong>
-                        <br />
-                        <span className="text-xs">School</span>
-                      </Popup>
-                    </Marker>
-                  )}
-
-                  {visibleStops.map((stop) => (
-                    <Marker
-                      key={`${stop.trip_student_id}-${stop.stop_type}`}
-                      position={[stop.latitude, stop.longitude]}
-                      icon={makeStopIcon(stop)}
-                    >
-                      <Popup>
-                        <StopPopup stop={stop} />
-                      </Popup>
-                    </Marker>
-                  ))}
-
-                  {visibleDrivers.map((d) => {
-                    const status = driverDisplayStatus(d);
-                    const isSelected = d.driver_id === selectedDriverId;
-                    return (
-                      <Marker
-                        key={d.driver_id}
-                        position={[d.latitude, d.longitude]}
-                        icon={makeDriverIcon(status, isSelected)}
-                        eventHandlers={{
-                          click: () => handleSelectDriver(d.driver_id),
-                        }}
-                      >
-                        <Popup>
-                          <DriverPopup
-                            driver={d}
-                            status={status}
-                            trip={tripsByDriver.get(d.driver_id)}
-                            onSelect={() => handleSelectDriver(d.driver_id)}
-                          />
-                        </Popup>
-                      </Marker>
-                    );
-                  })}
-                </MapContainer>
-              </div>
+            {schoolCenter && (
+              <Marker
+                position={[schoolCenter.latitude, schoolCenter.longitude]}
+                icon={schoolIcon}
+              >
+                <Popup>
+                  <strong>{schoolCenter.name}</strong>
+                  <br />
+                  <span className="text-xs">School</span>
+                </Popup>
+              </Marker>
             )}
-          </CardContent>
-        </Card>
 
-        <DriverDetailPanel
-          driver={selectedDriver}
-          trip={selectedTrip}
-          stops={visibleStops.filter((s) => s.driver_id === selectedDriverId)}
-          stopsLoading={stopsLoading && selectedDriverId != null}
-          detailPath={
-            detailPathPrefix && selectedDriverId != null
-              ? `${detailPathPrefix}/${selectedDriverId}`
-              : undefined
-          }
-          onClose={() => setSelectedDriverId(null)}
-        />
+            {visibleStops.map((stop) => (
+              <Marker
+                key={`${stop.trip_student_id}-${stop.stop_type}`}
+                position={[stop.latitude, stop.longitude]}
+                icon={makeStopIcon(stop)}
+              >
+                <Popup>
+                  <StopPopup stop={stop} />
+                </Popup>
+              </Marker>
+            ))}
+
+            {visibleDrivers.map((d) => {
+              const status = driverDisplayStatus(d);
+              const isSelected = d.driver_id === selectedDriverId;
+              return (
+                <Marker
+                  key={d.driver_id}
+                  position={[d.latitude, d.longitude]}
+                  icon={makeDriverIcon(status, isSelected)}
+                  eventHandlers={{
+                    click: () => handleSelectDriver(d.driver_id),
+                  }}
+                >
+                  <Popup>
+                    <DriverPopup
+                      driver={d}
+                      status={status}
+                      trip={tripsByDriver.get(d.driver_id)}
+                      onSelect={() => handleSelectDriver(d.driver_id)}
+                    />
+                  </Popup>
+                </Marker>
+              );
+            })}
+          </MapContainer>
+        </div>
+
+        {selectedDriver && (
+          <DriverDetailPanel
+            driver={selectedDriver}
+            trip={selectedTrip}
+            stops={visibleStops.filter((s) => s.driver_id === selectedDriverId)}
+            stopsLoading={stopsLoading && selectedDriverId != null}
+            detailPath={
+              detailPathPrefix && selectedDriverId != null
+                ? `${detailPathPrefix}/${selectedDriverId}`
+                : undefined
+            }
+            onClose={() => setSelectedDriverId(null)}
+          />
+        )}
       </div>
 
       {visibleDrivers.length > 0 && (
@@ -465,7 +485,7 @@ export function LiveTrackingMap({
                         variant="outline"
                         style={{ color: COLORS[status], borderColor: COLORS[status] }}
                       >
-                        {status}
+                        {STATUS_LABELS[status]}
                       </Badge>
                       <div className="flex items-center gap-2 text-[10px] text-muted-foreground justify-end">
                         <span className="inline-flex items-center gap-1">
@@ -509,24 +529,13 @@ function DriverDetailPanel({
   detailPath,
   onClose,
 }: {
-  driver: DriverLiveLocation | null;
+  driver: DriverLiveLocation;
   trip: ActiveTripForTracking | undefined;
   stops: TripStop[];
   stopsLoading: boolean;
   detailPath?: string;
   onClose: () => void;
 }) {
-  if (!driver) {
-    return (
-      <Card className="h-fit">
-        <CardContent className="p-6 text-center text-muted-foreground">
-          <Navigation className="h-8 w-8 mx-auto mb-2 opacity-40" />
-          <p className="text-sm">Select a driver on the map or list to view live coordinates and pickup stops.</p>
-        </CardContent>
-      </Card>
-    );
-  }
-
   const status = driverDisplayStatus(driver);
   const coords = formatCoordinates(driver.latitude, driver.longitude);
 
@@ -547,7 +556,7 @@ function DriverDetailPanel({
           className="w-fit"
           style={{ color: COLORS[status], borderColor: COLORS[status] }}
         >
-          {status}
+          {STATUS_LABELS[status]}
         </Badge>
       </CardHeader>
       <CardContent className="space-y-4">
@@ -698,7 +707,7 @@ function DriverPopup({
       <div style={{ fontWeight: 600 }}>{driver.driver_name}</div>
       <div style={{ color: "#6b7280" }}>{driver.cab_number} • {driver.vehicle_type}</div>
       <div style={{ marginTop: 4 }}>
-        Status: <strong style={{ color: COLORS[status] }}>{status}</strong>
+        Status: <strong style={{ color: COLORS[status] }}>{STATUS_LABELS[status]}</strong>
       </div>
       <div style={{ fontFamily: "monospace", marginTop: 4 }}>
         {formatCoordinates(driver.latitude, driver.longitude)}
@@ -746,22 +755,14 @@ function DetailItem({ label, value }: { label: string; value: string }) {
   );
 }
 
-function SummaryCard({
-  label,
-  value,
-  accent,
-}: {
-  label: string;
-  value: number;
-  accent?: string;
-}) {
+function MapCount({ color, value, label }: { color: string; value: number; label: string }) {
   return (
-    <Card>
-      <CardContent className="py-4 px-3 text-center">
-        <div className={`text-2xl font-bold ${accent ?? ""}`}>{value}</div>
-        <div className="text-xs text-muted-foreground">{label}</div>
-      </CardContent>
-    </Card>
+    <span className="flex items-center gap-2 text-muted-foreground">
+      <span aria-hidden className="h-2.5 w-2.5 rounded-full" style={{ background: color }} />
+      <span>
+        <span className="font-semibold tabular-nums text-foreground">{value}</span> {label}
+      </span>
+    </span>
   );
 }
 

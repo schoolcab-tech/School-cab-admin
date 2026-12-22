@@ -1,4 +1,5 @@
 import { DashboardLayout } from "@/components/DashboardLayout";
+import { PageTitle } from "@/components/layout/PageTitle";
 import { DriversTable } from "@/components/tables/DriversTable";
 import { ExportButton } from "@/components/ExportButton";
 import { Button } from "@/components/ui/button";
@@ -141,12 +142,10 @@ function DriversContent() {
     <div className="space-y-6">
       <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-4">
         <div>
-          <h1 className="text-3xl font-bold tracking-tight">Drivers</h1>
-          <p className="text-muted-foreground">
-            {selectedSchool
-              ? `Drivers serving ${selectedSchool.name}`
-              : "Manage your drivers and their details. Filter by school to see all drivers for that school."}
-          </p>
+          <PageTitle>Drivers</PageTitle>
+          {selectedSchool && (
+            <p className="text-sm text-muted-foreground">Serving {selectedSchool.name}</p>
+          )}
         </div>
         <div className="flex gap-2 flex-wrap">
           <ExportButton

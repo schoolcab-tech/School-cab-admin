@@ -2,6 +2,7 @@ import { useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { useToast } from "@/components/ui/use-toast";
 import { DashboardLayout } from "@/components/DashboardLayout";
+import { PageTitle } from "@/components/layout/PageTitle";
 import { SchoolForm } from "@/components/forms/SchoolForm";
 import { useCreateSchool } from "@/hooks/useSchools";
 import { CreateSchoolInput } from "@/types/school";
@@ -38,8 +39,8 @@ export default function ModeratorAddSchoolPage() {
     <DashboardLayout>
       <div className="space-y-6">
         <div>
-          <h1 className="text-3xl font-bold tracking-tight">Add New School</h1>
-          <p className="text-muted-foreground">
+          <PageTitle>Add school</PageTitle>
+          <p className="text-sm text-muted-foreground">
             This school will be linked to your moderator account automatically.
           </p>
         </div>

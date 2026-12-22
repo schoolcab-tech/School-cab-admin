@@ -1,4 +1,5 @@
 import { DashboardLayout } from "@/components/DashboardLayout";
+import { PageTitle } from "@/components/layout/PageTitle";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import {
@@ -105,10 +106,7 @@ function FleetMappingContent() {
   return (
     <div className="space-y-6">
       <div>
-        <h1 className="text-3xl font-bold tracking-tight">Fleet Mapping</h1>
-        <p className="text-muted-foreground">
-          Assign drivers to fleet owners and manage driver-owner relationships
-        </p>
+        <PageTitle>Fleet mapping</PageTitle>
       </div>
 
       {/* Assignment Section */}

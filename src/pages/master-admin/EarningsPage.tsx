@@ -1,4 +1,5 @@
 import { DashboardLayout } from "@/components/DashboardLayout";
+import { PageTitle } from "@/components/layout/PageTitle";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import {
   Table,
@@ -451,13 +452,7 @@ function EarningsContent() {
     <div className="space-y-6">
       <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-4">
         <div>
-          <h1 className="text-3xl font-bold tracking-tight flex items-center gap-2">
-            <DollarSign className="h-8 w-8" />
-            Master Admin Earnings
-          </h1>
-          <p className="text-muted-foreground">
-            Comprehensive earnings overview across all fleet owners and drivers
-          </p>
+          <PageTitle>Earnings</PageTitle>
         </div>
         <div className="flex gap-2">
           <Button

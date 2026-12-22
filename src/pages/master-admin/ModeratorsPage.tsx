@@ -1,4 +1,5 @@
 import { DashboardLayout } from "@/components/DashboardLayout";
+import { PageTitle } from "@/components/layout/PageTitle";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader } from "@/components/ui/card";
@@ -35,7 +36,6 @@ import {
   Plus,
   Search,
   User,
-  UserCog,
   XCircle,
 } from "lucide-react";
 import { useState } from "react";
@@ -123,13 +123,11 @@ function ModeratorsContent() {
     <div className="space-y-6">
       <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-4">
         <div>
-          <h1 className="text-3xl font-bold tracking-tight flex items-center gap-2">
-            <UserCog className="h-7 w-7" />
+          <PageTitle
+            help="School providers who manage multiple schools without full platform admin access."
+          >
             Moderators
-          </h1>
-          <p className="text-muted-foreground">
-            School providers who manage multiple schools without full platform admin access.
-          </p>
+          </PageTitle>
         </div>
         <Button onClick={() => setIsFormOpen(true)}>
           <Plus className="mr-2 h-4 w-4" />

@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
-import { AlertTriangle, RefreshCw, Video, VideoOff } from "lucide-react";
+import { AlertTriangle, RefreshCw, VideoOff } from "lucide-react";
 import { DashboardLayout } from "@/components/DashboardLayout";
+import { PageTitle } from "@/components/layout/PageTitle";
 import { DashcamAlertsTab } from "@/components/dashcam/DashcamAlertsTab";
 import { DashcamCabList } from "@/components/dashcam/DashcamCabList";
 import { DashcamFilesTab } from "@/components/dashcam/DashcamFilesTab";
@@ -80,11 +81,7 @@ export default function DashcamPage() {
       <div className="space-y-6">
         <div className="flex flex-wrap items-start justify-between gap-4">
           <div>
-            <h1 className="flex items-center gap-2 text-3xl font-bold tracking-tight">
-              <Video className="h-7 w-7" />
-              Dashcam
-            </h1>
-            <p className="text-muted-foreground">Live video, recordings and alerts from the cameras in your cabs.</p>
+            <PageTitle>Dashcam</PageTitle>
           </div>
           <Button variant="outline" size="sm" onClick={() => void refresh()} disabled={refreshing}>
             <RefreshCw className={`mr-2 h-4 w-4 ${refreshing ? "animate-spin" : ""}`} />
