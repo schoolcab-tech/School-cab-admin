@@ -275,6 +275,8 @@ export type OpsAlertRule = {
   mode: AlertRuleMode;
   severity: string;
   escalate_after_checks: number;
+  first_level: number;
+  auto_resolve: boolean;
   params: Record<string, any>;
   updated_at: string;
 };

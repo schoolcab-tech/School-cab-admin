@@ -146,6 +146,8 @@ export default function OpsAlertsPage() {
                         {d.cab_number ? ` · ${d.cab_number}` : ""}
                         {d.distance_m ? ` · ${d.distance_m} m outside` : ""}
                         {d.scheduled_at ? ` · due ${format(new Date(d.scheduled_at), "HH:mm")}` : ""}
+                        {d.minutes_silent ? ` · silent ${d.minutes_silent} min` : ""}
+                        {d.parent_phone ? ` · parent ${d.parent_phone}` : ""}
                       </div>
                       <div className="text-sm">
                         Owner: {a.owner_name || "No owner"} · With: {a.assignee_name || (a.owner_id ? "Management" : "Unassigned")}
@@ -260,32 +262,46 @@ function RuleMaster() {
   );
 }
 
+// Friendly labels for the number settings a rule can have.
+const PARAM_LABEL: Record<string, string> = {
+  grace_minutes: "Grace minutes",
+  watch_minutes: "Watch for (min)",
+  lookback_hours: "Look back (hours)",
+  running_minutes: "Running too long (min)",
+  silent_minutes: "Silent for (min)",
+  halt_minutes: "Stopped for (min)",
+  moved_m: "Counts as moved (m)",
+  stop_radius_m: "Stop radius (m)",
+  hours_after: "Hours after start",
+};
+
 function RuleRow({ rule, onSaved }: { rule: OpsAlertRule; onSaved: () => void }) {
+  const numberKeys = Object.keys(rule.params || {}).filter((k) => typeof rule.params[k] === "number");
   const [mode, setMode] = useState<AlertRuleMode>(rule.mode);
   const [checks, setChecks] = useState(String(rule.escalate_after_checks));
-  const [grace, setGrace] = useState(String(rule.params?.grace_minutes ?? ""));
+  const [values, setValues] = useState<Record<string, string>>({});
   const [saving, setSaving] = useState(false);
 
   useEffect(() => {
     setMode(rule.mode);
     setChecks(String(rule.escalate_after_checks));
-    setGrace(String(rule.params?.grace_minutes ?? ""));
+    setValues(Object.fromEntries(Object.keys(rule.params || {})
+      .filter((k) => typeof rule.params[k] === "number")
+      .map((k) => [k, String(rule.params[k])])));
   }, [rule]);
-
-  const hasGrace = rule.params && "grace_minutes" in rule.params;
 
   const save = async () => {
     const n = Number(checks);
-    const g = Number(grace);
     if (!Number.isInteger(n) || n < 1 || n > 50) return toast.error("Checks before escalating must be 1 to 50");
-    if (hasGrace && (!Number.isInteger(g) || g < 0 || g > 240)) return toast.error("Grace minutes must be 0 to 240");
+    const params: Record<string, any> = { ...rule.params };
+    for (const key of numberKeys) {
+      const v = Number(values[key]);
+      if (!Number.isInteger(v) || v < 0 || v > 10000) return toast.error(`${PARAM_LABEL[key] || key} must be a whole number`);
+      params[key] = v;
+    }
     setSaving(true);
     try {
-      await updateAlertRule(rule.code, {
-        mode,
-        escalate_after_checks: n,
-        params: hasGrace ? { ...rule.params, grace_minutes: g } : rule.params,
-      });
+      await updateAlertRule(rule.code, { mode, escalate_after_checks: n, params });
       toast.success(`${rule.name} saved`);
       onSaved();
     } catch (e: any) {
@@ -296,9 +312,13 @@ function RuleRow({ rule, onSaved }: { rule: OpsAlertRule; onSaved: () => void })
   };
 
   return (
-    <div className="grid gap-3 rounded-md border p-4 md:grid-cols-[1fr_auto]">
+    <div className="space-y-3 rounded-md border p-4">
       <div>
-        <div className="font-medium">{rule.name} <span className="text-xs text-muted-foreground">{rule.code}</span></div>
+        <div className="font-medium">
+          {rule.name} <span className="text-xs text-muted-foreground">{rule.code}</span>
+          {rule.first_level === 2 && <Badge variant="outline" className="ml-2">Starts with the manager</Badge>}
+          {!rule.auto_resolve && <Badge variant="outline" className="ml-2">Closed by hand only</Badge>}
+        </div>
         <p className="text-sm text-muted-foreground">{rule.description}</p>
       </div>
       <div className="flex flex-wrap items-end gap-3">
@@ -315,12 +335,12 @@ function RuleRow({ rule, onSaved }: { rule: OpsAlertRule; onSaved: () => void })
           <Label>Checks before escalating</Label>
           <Input className="w-24" type="number" min={1} max={50} value={checks} onChange={(e) => setChecks(e.target.value)} />
         </div>
-        {hasGrace && (
-          <div className="space-y-1">
-            <Label>Grace minutes</Label>
-            <Input className="w-24" type="number" min={0} max={240} value={grace} onChange={(e) => setGrace(e.target.value)} />
+        {numberKeys.map((key) => (
+          <div key={key} className="space-y-1">
+            <Label>{PARAM_LABEL[key] || key}</Label>
+            <Input className="w-28" type="number" min={0} value={values[key] ?? ""} onChange={(e) => setValues({ ...values, [key]: e.target.value })} />
           </div>
-        )}
+        ))}
         <Button onClick={save} disabled={saving}>{saving && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}Save</Button>
       </div>
     </div>

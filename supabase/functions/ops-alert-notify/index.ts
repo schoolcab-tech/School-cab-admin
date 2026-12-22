@@ -79,6 +79,8 @@ function describe(alert: Row) {
     facts.push(`Due ${new Date(d.scheduled_at).toLocaleTimeString("en-IN", { timeZone: "Asia/Kolkata", hour: "2-digit", minute: "2-digit" })}`);
   }
   if (d.distance_m) facts.push(`${esc(d.distance_m)} m outside`);
+  if (d.minutes_silent) facts.push(`Silent ${esc(d.minutes_silent)} min`);
+  if (d.parent_phone) facts.push(`Parent ${esc(d.parent_phone)}`);
   if (facts.length) lines.push(facts.join(" · "));
   if (d.latitude != null && d.longitude != null) {
     lines.push(`<https://www.google.com/maps?q=${Number(d.latitude)},${Number(d.longitude)}|Open map>`);
