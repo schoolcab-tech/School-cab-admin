@@ -155,6 +155,20 @@ const PAYMENT_FILTERS: { value: string; label: string }[] = [
 
 const ROWS_PER_PAGE = 50;
 
+// Page buttons: 1 … page-1, page, page+1 … last (null = a gap).
+function pageNumbers(page: number, pageCount: number): (number | null)[] {
+  const wanted = new Set([1, pageCount, page - 1, page, page + 1].filter((n) => n >= 1 && n <= pageCount));
+  if (page <= 3) [2, 3, 4].forEach((n) => n <= pageCount && wanted.add(n));
+  if (page >= pageCount - 2) [pageCount - 3, pageCount - 2, pageCount - 1].forEach((n) => n >= 1 && wanted.add(n));
+  const sorted = [...wanted].sort((a, b) => a - b);
+  const out: (number | null)[] = [];
+  sorted.forEach((n, i) => {
+    if (i > 0 && n - sorted[i - 1] > 1) out.push(n - sorted[i - 1] === 2 ? n - 1 : null);
+    out.push(n);
+  });
+  return out;
+}
+
 const EXPORT_HEADERS = [
   "Received", "Phone", "Parent", "Child", "Class", "School", "Pickup", "Fee quoted", "Call tag",
   "Lead tag", "Lead status", "Follow-up", "Payment", "Payment reminders", "Callback", "Connected",
@@ -795,29 +809,57 @@ export default function ParentCallingLeadsPage() {
                 <span>
                   Showing {(page - 1) * ROWS_PER_PAGE + 1}–{Math.min(page * ROWS_PER_PAGE, total)} of {total} calls
                 </span>
-                <div className="flex items-center gap-2">
-                  <Button variant="outline" size="sm" onClick={() => setPage(1)} disabled={page === 1}>
-                    First
-                  </Button>
+                <div className="flex flex-wrap items-center gap-1">
                   <Button
                     variant="outline"
                     size="sm"
                     onClick={() => setPage(page - 1)}
-                    disabled={page === 1}
+                    disabled={page === 1 || isLoading}
                   >
                     Previous
                   </Button>
-                  <span>
-                    Page {page} of {pageCount}
-                  </span>
+                  {pageNumbers(page, pageCount).map((n, i) =>
+                    n === null ? (
+                      <span key={`gap-${i}`} className="px-1">
+                        …
+                      </span>
+                    ) : (
+                      <Button
+                        key={n}
+                        variant={n === page ? "default" : "outline"}
+                        size="sm"
+                        className="min-w-9"
+                        onClick={() => setPage(n)}
+                        disabled={isLoading && n !== page}
+                        aria-current={n === page ? "page" : undefined}
+                      >
+                        {n}
+                      </Button>
+                    ),
+                  )}
                   <Button
                     variant="outline"
                     size="sm"
                     onClick={() => setPage(page + 1)}
-                    disabled={page === pageCount}
+                    disabled={page === pageCount || isLoading}
                   >
                     Next
                   </Button>
+                  {pageCount > 7 && (
+                    <form
+                      className="flex items-center gap-1 ml-2"
+                      onSubmit={(e) => {
+                        e.preventDefault();
+                        const n = Number(new FormData(e.currentTarget).get("goto"));
+                        if (Number.isInteger(n) && n >= 1 && n <= pageCount) setPage(n);
+                        else toast.error(`Enter a page from 1 to ${pageCount}`);
+                        e.currentTarget.reset();
+                      }}
+                    >
+                      <span>Go to</span>
+                      <Input name="goto" type="number" min={1} max={pageCount} className="h-8 w-16" />
+                    </form>
+                  )}
                 </div>
               </div>
             )}
