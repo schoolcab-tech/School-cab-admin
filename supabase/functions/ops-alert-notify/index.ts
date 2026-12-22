@@ -87,6 +87,35 @@ function describe(alert: Row) {
   return lines.join("\n");
 }
 
+// Today's alerts (India date), shadow included, posted to the escalation channel.
+async function dailySummary() {
+  const today = new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" });
+  const { data, error } = await admin.rpc("ops_alert_report", { p_from: today, p_to: today, p_include_shadow: true });
+  if (error) return { ok: false, error: error.message };
+  const rows: Row[] = data || [];
+  const rules = rows.filter((r) => r.group_kind === "rule");
+  const owners = rows.filter((r) => r.group_kind === "owner");
+  const total = rules.reduce((n, r) => n + r.total, 0);
+  const lines = [`*Ops alerts for ${today}*`];
+  if (!total) {
+    lines.push("No alerts today.");
+  } else {
+    const sum = (key: string) => rules.reduce((n, r) => n + (r[key] || 0), 0);
+    lines.push(
+      `${total} alerts · ${sum("escalated")} escalated · ${sum("reached_management")} reached management · ${sum("still_open")} still open`,
+    );
+    lines.push("", "*By rule*");
+    rules.forEach((r) => lines.push(`• ${esc(r.rule_name)}: ${r.total}`));
+    lines.push("", "*By owner* (alerts · escalated · median minutes to acknowledge)");
+    owners.forEach((o) =>
+      lines.push(`• ${esc(o.owner_name)}: ${o.total} · ${o.escalated} · ${o.median_ack_minutes ?? "not acknowledged"}`)
+    );
+  }
+  if (panelUrl) lines.push("", `<${panelUrl}/ops/reports|Full report>`);
+  await slack("chat.postMessage", { channel: escalationChannel, text: lines.join("\n"), unfurl_links: false });
+  return { ok: true, summary: true, total };
+}
+
 Deno.serve(async (req) => {
   if (req.method !== "POST") return reply({ error: "Use POST" }, 405);
 
@@ -97,6 +126,9 @@ Deno.serve(async (req) => {
   if (!slackToken || !escalationChannel) {
     return reply({ error: "Set the SLACK_BOT_TOKEN and SLACK_ESCALATION_CHANNEL secrets" }, 500);
   }
+
+  const body = await req.json().catch(() => ({}));
+  if (body?.daily_summary) return reply(await dailySummary());
 
   const { data: alerts, error } = await admin
     .from("ops_alerts")

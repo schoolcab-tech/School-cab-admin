@@ -346,3 +346,26 @@ export async function updateAlertRule(
     .eq("code", code);
   if (error) throw error;
 }
+
+export type AlertReportRow = {
+  group_kind: "owner" | "rule";
+  owner_id: string | null;
+  owner_name: string | null;
+  rule_code: string | null;
+  rule_name: string | null;
+  total: number;
+  still_open: number;
+  acknowledged: number;
+  escalated: number;
+  reached_management: number;
+  resolved_by_hand: number;
+  cleared_by_itself: number;
+  median_ack_minutes: number | null;
+  median_open_minutes: number | null;
+};
+
+export async function getAlertReport(from: string, to: string, includeShadow: boolean): Promise<AlertReportRow[]> {
+  const { data, error } = await db.rpc("ops_alert_report", { p_from: from, p_to: to, p_include_shadow: includeShadow });
+  if (error) throw error;
+  return data || [];
+}
