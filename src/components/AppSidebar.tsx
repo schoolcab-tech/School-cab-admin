@@ -416,6 +416,12 @@ const navigationItems: NavItem[] = [
     icon: Bell,
     roles: ['ops', 'admin', 'master_admin'],
   },
+  {
+    title: "Alert Report",
+    url: "/ops/reports",
+    icon: BarChart3,
+    roles: ['ops', 'admin', 'master_admin'],
+  },
 
   // Moderator items
   {
@@ -570,6 +576,7 @@ const adminGroups: NavGroup[] = [
       "/analytics",
       "/master-admin/performance",
       "/master-admin/reports",
+      "/ops/reports",
       "/master-admin/audit-trail",
     ],
   },

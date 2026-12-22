@@ -92,6 +92,7 @@ import OpsTeamPage from "./pages/master-admin/OpsTeamPage";
 import RouteOwnersPage from "./pages/master-admin/RouteOwnersPage";
 import OpsMyRoutesPage from "./pages/ops/OpsMyRoutesPage";
 import OpsAlertsPage from "./pages/ops/OpsAlertsPage";
+import OpsAlertReportPage from "./pages/ops/OpsAlertReportPage";
 import AutoTripsPage from "./pages/master-admin/AutoTripsPage";
 import DriverTrackingDetailPage from "./pages/tracking/DriverTrackingDetailPage";
 import SchoolAdminsPage from "./pages/master-admin/SchoolAdminsPage";
@@ -798,6 +799,14 @@ const AppRoutes = () => {
         element={
           <RoleBasedRoute allowedRoles={["ops", "master_admin", "admin"]}>
             <OpsAlertsPage />
+          </RoleBasedRoute>
+        }
+      />
+      <Route
+        path="/ops/reports"
+        element={
+          <RoleBasedRoute allowedRoles={["ops", "master_admin", "admin"]}>
+            <OpsAlertReportPage />
           </RoleBasedRoute>
         }
       />
