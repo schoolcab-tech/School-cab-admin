@@ -21,6 +21,8 @@ import { BrowserRouter, Link, Navigate, Route, Routes } from "react-router-dom";
 import AccountDeletion from "./pages/AccountDeletion";
 import AccountSuspended from "./pages/AccountSuspended";
 import Analytics from "./pages/Analytics";
+import AppPerformancePage from "./pages/insights/AppPerformancePage";
+import ParentAppUsagePage from "./pages/insights/ParentAppUsagePage";
 import Benefits from "./pages/Benefits";
 import Coupons from "./pages/Coupons";
 import Dashboard from "./pages/Dashboard";
@@ -377,6 +379,22 @@ const AppRoutes = () => {
           <ProtectedRoute>
             <Analytics />
           </ProtectedRoute>
+        }
+      />
+      <Route
+        path="/insights/parent-app"
+        element={
+          <RoleBasedRoute allowedRoles={["master_admin", "admin"]}>
+            <ParentAppUsagePage />
+          </RoleBasedRoute>
+        }
+      />
+      <Route
+        path="/insights/performance"
+        element={
+          <RoleBasedRoute allowedRoles={["master_admin", "admin"]}>
+            <AppPerformancePage />
+          </RoleBasedRoute>
         }
       />
       <Route
