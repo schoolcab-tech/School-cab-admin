@@ -313,6 +313,23 @@ serve(async (req) => {
 
     console.log(`[livekit-token][${reqId}] ✅ token issued — identity=${identity} room=${room} canPublish=${canPublish} canSubscribe=${canSubscribe} quality=${quality}`);
 
+    // Counts parent views for the App insights page. Never blocks the video.
+    if (role === "parent") {
+      try {
+        const { error: viewError } = await adminClient
+          .rpc("parent_app_record_event", {
+            p_user_id: user.id,
+            p_event: "phone_stream",
+            p_driver_id: driverId,
+            p_student_id: studentId,
+          })
+          .abortSignal(AbortSignal.timeout(1500));
+        if (viewError) console.warn(`[livekit-token][${reqId}] parent view not recorded:`, viewError.message);
+      } catch (viewError) {
+        console.warn(`[livekit-token][${reqId}] parent view not recorded:`, viewError);
+      }
+    }
+
     return jsonResponse({ token, room, identity, quality });
   } catch (err) {
     console.error(`[livekit-token][${reqId}] 💥 unhandled error:`, err);

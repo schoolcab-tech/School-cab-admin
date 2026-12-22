@@ -27,6 +27,7 @@ import {
   FileText,
   TrendingUp,
   Shield,
+  Smartphone,
   Trash2,
   ChevronRight,
   Megaphone,
@@ -137,6 +138,18 @@ const navigationItems: NavItem[] = [
     url: "/analytics",
     icon: BarChart3,
     roles: ['admin'],
+  },
+  {
+    title: "Parent app usage",
+    url: "/insights/parent-app",
+    icon: Smartphone,
+    roles: ['admin', 'master_admin'],
+  },
+  {
+    title: "App performance",
+    url: "/insights/performance",
+    icon: Activity,
+    roles: ['admin', 'master_admin'],
   },
   {
     title: "Benefits",
@@ -574,6 +587,11 @@ const adminGroups: NavGroup[] = [
     title: "Growth",
     icon: Megaphone,
     urls: ["/website-leads", "/parent-calling", "/parent-calling/analytics", "/notifications"],
+  },
+  {
+    title: "App insights",
+    icon: Smartphone,
+    urls: ["/insights/parent-app", "/insights/performance"],
   },
   {
     title: "Reports",

@@ -153,13 +153,38 @@ serve(async (req) => {
   const session: PlayerSession = apiKey
     ? await openPlayerSession(slug, apiKey, imei)
     : { status: 503, error: `No API key is saved for the "${slug}" dashcam account, so its cameras cannot be opened` };
-  if ("url" in session) return jsonResponse({ url: session.url, audio });
+  // Counts parent views for the App insights page. Never blocks the video.
+  const recordParentView = async (ok: boolean) => {
+    if (isStaff) return;
+    try {
+      const { error } = await admin
+        .rpc("parent_app_record_event", {
+          p_user_id: userId,
+          p_event: "dashcam_stream",
+          p_driver_id: driverId,
+          p_student_id: studentId,
+          p_ok: ok,
+        })
+        .abortSignal(AbortSignal.timeout(1500));
+      if (error) console.warn("parent view not recorded:", error.message);
+    } catch (error) {
+      console.warn("parent view not recorded:", error instanceof Error ? error.name : "unknown");
+    }
+  };
+
+  if ("url" in session) {
+    await recordParentView(true);
+    return jsonResponse({ url: session.url, audio });
+  }
 
   // Accounts other than the main one (today: traqcare-knavigo) keep the older
   // behaviour: fall back to the account-wide video token.
   if (slug !== MAIN_ACCOUNT) {
     const token = playerConfig?.video_token;
-    if (!token) return jsonResponse({ error: "Video token is not stored for this dashcam account" }, 503);
+    if (!token) {
+      await recordParentView(false);
+      return jsonResponse({ error: "Video token is not stored for this dashcam account" }, 503);
+    }
     const playerBase = (playerConfig.player_base_url || "https://video.traqcare.com/").replace(/\/$/, "");
     const playerUrl = `${playerBase}/?${new URLSearchParams({
       token,
@@ -169,9 +194,11 @@ serve(async (req) => {
       wsUrl: playerConfig.ws_url || "wss://ws.traqcare.com",
       apiUrl: (playerConfig.gps_base_url || "https://a1.traqcare.com/v2.12").replace(/\/$/, ""),
     }).toString()}`;
+    await recordParentView(true);
     return jsonResponse({ url: playerUrl, audio });
   }
 
+  await recordParentView(false);
   // Account and IMEI problems are for staff to fix; parents get a plain message.
   return jsonResponse({ error: isStaff ? session.error : PARENT_ERROR }, session.status);
 });
