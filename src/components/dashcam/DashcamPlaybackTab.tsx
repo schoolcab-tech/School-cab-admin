@@ -5,7 +5,7 @@ import { Button } from "@/components/ui/button";
 import { DashcamFrame } from "@/components/tracking/DashcamFrame";
 import { getDashcamHistoryPlayer, stopDashcamStream, type DashcamCab } from "@/services/dashcamService";
 import { RangeFields, StateMessage } from "./DashcamParts";
-import { defaultRange, parseRange } from "./dashcamFormat";
+import { defaultRange, NOT_CONNECTED, parseRange } from "./dashcamFormat";
 
 const FRAME = "h-[320px] rounded-lg sm:h-[460px] xl:h-[560px]";
 
@@ -69,7 +69,19 @@ export function DashcamPlaybackTab({ cab }: { cab: DashcamCab }) {
         )}
       </RangeFields>
       {url ? (
-        <DashcamFrame src={url} title={`Recording of ${cab.cabNumber}`} className={FRAME} />
+        <DashcamFrame
+          src={url}
+          title={`Recording of ${cab.cabNumber}`}
+          className={FRAME}
+          onFailed={() => {
+            setUrl(null);
+            setError(
+              cab.status?.online
+                ? "The camera is connected but did not send a recording for this time. Try another time. If every time fails, have the camera's memory card checked."
+                : `${NOT_CONNECTED} Recordings play from the camera itself, so try again when it is online.`
+            );
+          }}
+        />
       ) : opening ? (
         <StateMessage dark loading className={FRAME} title="Opening the recording…" />
       ) : error ? (

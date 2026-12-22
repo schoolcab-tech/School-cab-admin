@@ -336,30 +336,6 @@ export async function getVehicleDashcamPlayerUrl(cab: CabRef): Promise<DashcamPl
   return session;
 }
 
-export async function getDashcamPlayerUrl(): Promise<string> {
-  const {
-    data: { session },
-  } = await supabase.auth.getSession();
-  if (!session?.access_token) {
-    throw new Error("Sign in required");
-  }
-
-  const response = await fetch("/api/traqcare/player", {
-    headers: { Authorization: `Bearer ${session.access_token}` },
-  });
-  const raw = await response.text();
-  let body: { url?: string; error?: string; message?: string };
-  try {
-    body = JSON.parse(raw);
-  } catch {
-    throw new Error("Dashcam player returned a page instead of a stream link");
-  }
-  if (!response.ok || !body.url) {
-    throw new Error(body.error || body.message || "Dashcam stream failed");
-  }
-  return body.url;
-}
-
 export async function getDashcamLive(): Promise<DashcamFix> {
   const response = await fetch("/api/traqcare/live");
   const raw = await response.text();

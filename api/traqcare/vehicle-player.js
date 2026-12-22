@@ -2,6 +2,9 @@ const SUPABASE_URL = "https://wusekilmebfbikwspiic.supabase.co";
 const SUPABASE_ANON_KEY =
   "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Ind1c2VraWxtZWJmYmlrd3NwaWljIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NDk5NzA2MDIsImV4cCI6MjA2NTU0NjYwMn0.o12XMiCC7hASm5NiZ6jiqNAyfPa7YGcQvcGeN5aBBi4";
 
+const MAIN_ACCOUNT = "traqcare";
+const PARENT_ERROR = "The live camera is not available right now. Please try again in a few minutes.";
+
 export default async function handler(req, res) {
   // The answer holds a personal, expiring player link: no browser or CDN may keep it.
   res.setHeader("Cache-Control", "no-store");
@@ -14,9 +17,7 @@ export default async function handler(req, res) {
   const studentId = req.query?.studentId ? Number(req.query.studentId) : null;
   const result = await vehiclePlayerPayload({
     authorization: req.headers.authorization || "",
-    token: process.env.TRAQCARE_ACCESS_TOKEN,
     apiKey: process.env.TRAQCARE_API_KEY,
-    base: process.env.TRAQCARE_BASE_URL || "https://a1.traqcare.com/v2.12",
     serviceKey: process.env.SUPABASE_SERVICE_ROLE_KEY,
     driverId,
     schoolId,
@@ -27,9 +28,7 @@ export default async function handler(req, res) {
 
 export async function vehiclePlayerPayload({
   authorization,
-  token,
   apiKey,
-  base,
   serviceKey,
   driverId,
   schoolId,
@@ -92,39 +91,47 @@ export async function vehiclePlayerPayload({
     // Staff always get audio; parents only on cabs where the admin turned it on.
     const audio = isStaff || vehicles[0]?.parent_dashcam_audio === true;
     const sessionKey = playerConfig?.api_key || (slug === "traqcare" ? apiKey : null);
-    let sessionError = null;
-    if (sessionKey) {
-      const session = await playerSession(sessionKey, {
-        imei: device.dashcam_imei,
-        mode: "live",
-        layout: 2,
-        autoPlay: true,
-      });
-      if (session.url) return { status: 200, body: { url: session.url, expiresAt: session.expiresAt, audio } };
-      sessionError = { status: session.status, body: { error: session.error } };
-      // The camera itself is the problem, so the fallback would only show a black frame.
-      if ([400, 404, 408].includes(session.status)) return sessionError;
+    if (slug !== MAIN_ACCOUNT) {
+      return otherAccountPlayer({ playerConfig, sessionKey, imei: device.dashcam_imei, audio });
     }
-    // Fallback when there is no API key or it cannot open a session: the account-wide video token.
-    const videoToken = playerConfig?.video_token || (slug === "traqcare" ? token : null);
-    if (!videoToken) {
-      if (sessionError) return sessionError;
-      return { status: 503, body: { error: "Video token is not stored for this dashcam account" } };
-    }
-    const apiUrl = (playerConfig?.gps_base_url || base).replace(/\/$/, "");
-    const playerBase = (playerConfig?.player_base_url || "https://video.traqcare.com/").replace(/\/$/, "");
-    const url = `${playerBase}/?${new URLSearchParams({
-      token: videoToken,
-      deviceId: device.dashcam_imei,
-      layout: "2",
-      autoPlay: "true",
-      wsUrl: playerConfig?.ws_url || "wss://ws.traqcare.com",
-      apiUrl,
-    }).toString()}`;
-    return { status: 200, body: { url, expiresAt: null, audio } };
+    const session = sessionKey
+      ? await playerSession(sessionKey, { imei: device.dashcam_imei, mode: "live", layout: 2, autoPlay: true })
+      : { url: null, status: 503, error: `No API key is saved for the "${slug}" dashcam account, so its cameras cannot be opened` };
+    if (session.url) return { status: 200, body: { url: session.url, expiresAt: session.expiresAt, audio } };
+    // Account and IMEI problems are for staff to fix; parents get a plain message.
+    return { status: session.status, body: { error: isStaff ? session.error : PARENT_ERROR } };
   } catch {
     return { status: 502, body: { error: "Could not open the dashcam player" } };
   }
+}
+
+/**
+ * Accounts other than the main one (today: traqcare-knavigo) keep the older
+ * behaviour: when their API key is missing or cannot open a session, use the
+ * account-wide video token.
+ */
+async function otherAccountPlayer({ playerConfig, sessionKey, imei, audio }) {
+  let sessionError = null;
+  if (sessionKey) {
+    const session = await playerSession(sessionKey, { imei, mode: "live", layout: 2, autoPlay: true });
+    if (session.url) return { status: 200, body: { url: session.url, expiresAt: session.expiresAt, audio } };
+    sessionError = { status: session.status, body: { error: session.error } };
+    // The camera itself is the problem, so the fallback would only show a black frame.
+    if ([400, 404, 408].includes(session.status)) return sessionError;
+  }
+  if (!playerConfig?.video_token) {
+    return sessionError || { status: 503, body: { error: "Video token is not stored for this dashcam account" } };
+  }
+  const playerBase = (playerConfig.player_base_url || "https://video.traqcare.com/").replace(/\/$/, "");
+  const url = `${playerBase}/?${new URLSearchParams({
+    token: playerConfig.video_token,
+    deviceId: imei,
+    layout: "2",
+    autoPlay: "true",
+    wsUrl: playerConfig.ws_url || "wss://ws.traqcare.com",
+    apiUrl: (playerConfig.gps_base_url || "https://a1.traqcare.com/v2.12").replace(/\/$/, ""),
+  }).toString()}`;
+  return { status: 200, body: { url, expiresAt: null, audio } };
 }
 
 export async function getUser(jwt) {
