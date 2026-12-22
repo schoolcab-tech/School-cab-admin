@@ -1,6 +1,7 @@
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.49.1";
 import { istStamp, pushCallToTelecrm, pushNoteToTelecrm, telecrmEnabled } from "../_shared/telecrm.ts";
+import { sendPaymentLink, type WhatsAppSend } from "../_shared/whatsapp.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -161,79 +162,6 @@ function whatsappRecipient(raw: string | null): string | null {
   return null;
 }
 
-type WhatsAppSend =
-  | { sent: true; to: string; messageId: string; template: string }
-  | { sent: false; reason: string };
-
-function templateNotReady(reason: string): boolean {
-  const text = reason.toLowerCase();
-  return text.includes("template") &&
-    (text.includes("not exist") || text.includes("not approved") ||
-      text.includes("pending") || text.includes("paused") ||
-      text.includes("disabled"));
-}
-
-async function sendTemplate(
-  to: string,
-  name: string,
-  buttonParam: string | null,
-): Promise<WhatsAppSend> {
-  const token = Deno.env.get("WHATSAPP_ACCESS_TOKEN");
-  const phoneNumberId = Deno.env.get("WHATSAPP_PHONE_NUMBER_ID");
-  if (!token || !phoneNumberId) {
-    return { sent: false, reason: "whatsapp_not_configured" };
-  }
-  const template: Record<string, unknown> = {
-    name,
-    language: { code: "en_US" },
-  };
-  if (buttonParam) {
-    template.components = [
-      {
-        type: "button",
-        sub_type: "url",
-        index: "0",
-        parameters: [{ type: "text", text: buttonParam }],
-      },
-    ];
-  }
-  try {
-    const res = await fetch(
-      `https://graph.facebook.com/v21.0/${phoneNumberId}/messages`,
-      {
-        method: "POST",
-        headers: {
-          Authorization: `Bearer ${token}`,
-          "Content-Type": "application/json",
-        },
-        body: JSON.stringify({
-          messaging_product: "whatsapp",
-          to,
-          type: "template",
-          template,
-        }),
-      },
-    );
-    const body = await res.json().catch(() => ({})) as {
-      error?: { message?: string };
-      messages?: Array<{ id?: string }>;
-    };
-    if (!res.ok) {
-      console.error("WhatsApp send failed", name, res.status, body);
-      return { sent: false, reason: body.error?.message ?? `HTTP ${res.status}` };
-    }
-    return {
-      sent: true,
-      to,
-      template: name,
-      messageId: String(body.messages?.[0]?.id ?? ""),
-    };
-  } catch (err) {
-    console.error("WhatsApp send error", name, err);
-    return { sent: false, reason: "whatsapp_request_failed" };
-  }
-}
-
 // The body text of an approved template, for the TeleCRM log (cached per instance).
 const templateTexts = new Map<string, string>();
 async function templateText(name: string): Promise<string | null> {
@@ -261,14 +189,6 @@ async function templateText(name: string): Promise<string | null> {
   } catch {
     return null;
   }
-}
-
-async function sendPaymentLink(to: string): Promise<WhatsAppSend> {
-  // Static Razorpay button. No suffix. Falls back while Meta review is pending.
-  const direct = await sendTemplate(to, "payment_link_direct", null);
-  if (direct.sent || !templateNotReady(direct.reason)) return direct;
-  const button = Deno.env.get("WHATSAPP_TEMPLATE_BUTTON_PARAM") || "click";
-  return sendTemplate(to, "payment_link", button);
 }
 
 async function forwardToSheet(payload: SarvamCampaignWebhook) {
@@ -1073,14 +993,20 @@ serve(async (req) => {
     const saysPaid = outcome.claimedPaid || yesNoToBool(vars.payment_claimed) === true ||
       yesNoToBool(vars.payment_done) === true;
     if (saysPaid) {
-      const flagged = await supabase
-        .from("parent_calling_leads")
-        .update({ payment_status: "pending", needs_human: true })
-        .eq("phone", phone)
-        .or("payment_status.is.null,payment_status.eq.not_paid")
-        .select("id");
+      // Two plain updates instead of one with an "or" filter on the column being changed:
+      // that form left payment_status unchanged on 20 Dec (Rohit, Sudhir). Never overwrites "paid".
+      let flaggedRows = 0;
+      const errors: string[] = [];
+      for (const current of [null, "not_paid"]) {
+        let q = supabase.from("parent_calling_leads").update({ payment_status: "pending", needs_human: true }).eq("phone", phone);
+        q = current === null ? q.is("payment_status", null) : q.eq("payment_status", current);
+        const r = await q.select("id");
+        if (r.error) errors.push(r.error.message);
+        flaggedRows += r.data?.length ?? 0;
+      }
       payment.says_paid = true;
-      payment.flagged = flagged.error ? flagged.error.message : (flagged.data?.length ?? 0) > 0;
+      payment.flagged = errors.length ? errors.join("; ") : flaggedRows > 0;
+      console.log("Payment reminder: parent says paid", phone.slice(-4), JSON.stringify(payment));
     }
     // Will pay later / call later: next reminder on the day they named, else the next day.
     const laterText = str(vars.callback_time);

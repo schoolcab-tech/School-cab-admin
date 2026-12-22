@@ -14,3 +14,9 @@ verify_jwt = false
 
 [functions.parent-calling-dialer]
 verify_jwt = false
+
+[functions.parent-calling-sheet-tools]
+verify_jwt = false
+
+[functions.parent-whatsapp-webhook]
+verify_jwt = false
