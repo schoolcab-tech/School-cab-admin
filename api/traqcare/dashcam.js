@@ -1,6 +1,7 @@
 import {
   callerCanWatch,
   getUser,
+  isAdmin,
   playerConfigFor,
   playerSession,
   restGet,
@@ -37,6 +38,10 @@ const DAY = 24 * HOUR;
 // location sync uses the same limit.
 const ONLINE_WITHIN_MS = 90 * 1000;
 const ENGINE_WINDOW_MS = 3 * MINUTE;
+// Without a new position (no GPS signal, or a wrong camera clock) every heartbeat
+// repeats the last position and speed.
+const GPS_WINDOW_MS = 2 * HOUR;
+const GPS_STUCK_MINUTES = 10;
 const CALL_TIMEOUT_MS = 10 * 1000;
 const FILES_TIMEOUT_MS = 25 * 1000;
 const POST_ACTIONS = new Set(["upload", "stop"]);
@@ -93,8 +98,9 @@ async function resolveCab(db, userId, input, keys) {
   const schoolId = input.schoolId ? Number(input.schoolId) : null;
   if (!Number.isInteger(driverId)) throw new ApiError(400, "Pick a cab first");
 
-  const access = await callerCanWatch({ ...db, userId, schoolId, studentId: null, driverId });
-  if (access !== "staff") throw new ApiError(403, "You do not have access to this cab's dashcam");
+  // Admins may open every cab; for everyone else access is per school.
+  const admin = await isAdmin({ ...db, userId });
+  if (!admin && (await callerCanWatch({ ...db, userId, schoolId, studentId: null, driverId })) !== "staff") throw new ApiError(403, "You do not have access to this cab's dashcam");
 
   const [drivers, vehicles] = await Promise.all([
     restGet(
@@ -114,20 +120,13 @@ async function resolveCab(db, userId, input, keys) {
     throw new ApiError(404, "This cab is not set to a dashcam. Add the camera's IMEI in the vehicle form.");
   }
   const schools = Array.isArray(driver.schools_serving) ? driver.schools_serving.map(Number) : [];
-  // Only admins may leave the school out; for everyone else access is per school.
-  const servesSchool = schoolId === null ? await isAdmin(db, userId) : schools.includes(schoolId);
-  if (!servesSchool) throw new ApiError(403, "You do not have access to this cab's dashcam");
+  if (!admin && !schools.includes(schoolId)) throw new ApiError(403, "You do not have access to this cab's dashcam");
 
   return {
     driverId,
     imei: String(device.dashcam_imei).trim(),
     apiKey: await accountKey(device.tracking_provider || "traqcare", keys),
   };
-}
-
-async function isAdmin(db, userId) {
-  const roles = await restGet(db.key, `user_roles?select=role&user_id=eq.${userId}`, db.userJwt);
-  return roles[0]?.role === "master_admin" || roles[0]?.role === "admin";
 }
 
 async function accountKey(slug, { apiKey, serviceKey }) {
@@ -173,7 +172,7 @@ async function traqcare(apiKey, path, { params = {}, body, timeout = CALL_TIMEOU
 // ---------------------------------------------------------------- live state
 
 async function fleet(db, userId, keys) {
-  if (!(await isAdmin(db, userId))) throw new ApiError(403, "Only admins can see all dashcams");
+  if (!(await isAdmin({ ...db, userId }))) throw new ApiError(403, "Only admins can see all dashcams");
   const vehicles = await restGet(
     db.key,
     "vehicles?select=driver_id,dashcam_imei,tracking_provider&tracking_source=eq.dashcam&dashcam_imei=not.is.null&driver_id=not.is.null&deleted_at=is.null",
@@ -235,10 +234,12 @@ async function buildStatus(apiKey, imei, { live, devices }) {
   const age = lastUpdate ? Date.now() - Date.parse(lastUpdate) : Infinity;
   const online = age < ONLINE_WITHIN_MS;
   const speed = numberOrNull(row?.speed);
-  const engine = online ? await engineState(apiKey, imei, row) : "unknown";
+  const [engine, gpsStuck] = online
+    ? await Promise.all([engineState(apiKey, imei, row), isGpsStuck(apiKey, imei, row)])
+    : ["unknown", false];
 
   let motion = null;
-  if (online) {
+  if (online && !gpsStuck) {
     if (engine === "off") motion = "stopped";
     // Without real readings, TraqCare just repeats the last known movement.
     else if (engine === "on") motion = { m: "moving", i: "idle", s: "stopped" }[row.vehicleStatus] || null;
@@ -251,8 +252,9 @@ async function buildStatus(apiKey, imei, { live, devices }) {
     online,
     engine,
     motion,
-    motionSince: online ? row.vehicleStatusStart || null : null,
-    speed: engine === "unknown" ? null : speed,
+    gpsStuck,
+    motionSince: online && !gpsStuck ? row.vehicleStatusStart || null : null,
+    speed: engine === "unknown" || gpsStuck ? null : speed,
     voltage: numberOrNull(row?.voltage_level ?? row?.externalVolt),
     power: row?.power == null ? null : Boolean(row.power),
     address: row?.address || null,
@@ -291,6 +293,39 @@ async function engineState(apiKey, imei, row) {
     return (past.HistoryData || []).some((item) => Number(item.acc) === 1) ? "on" : "unknown";
   } catch {
     return "unknown";
+  }
+}
+
+/**
+ * True when the camera says it is driving but has sent the same position and
+ * speed for at least ten separate minutes. TraqCare then keeps showing "moving"
+ * from the last real reading, so only a long unbroken "moving" is worth a look:
+ * a healthy cab in traffic turns idle often. A parked cab (speed 0) also repeats
+ * its position, which is normal.
+ */
+async function isGpsStuck(apiKey, imei, row) {
+  const movingFor = Date.now() - Date.parse(row.vehicleStatusStart);
+  if (!(Number(row.speed) > 0) || !(movingFor >= GPS_STUCK_MINUTES * MINUTE)) return false;
+  const to = Date.parse(row.serverTime);
+  try {
+    const past = await traqcare(apiKey, "/tracking/past", {
+      params: {
+        imei,
+        from: new Date(to - GPS_WINDOW_MS).toISOString(),
+        to: new Date(to + 1000).toISOString(),
+        fields: "lat,lng,speed",
+      },
+    });
+    const newestFirst = (past.HistoryData || []).sort((a, b) => Date.parse(b.serverTime) - Date.parse(a.serverTime));
+    const minutes = new Set();
+    for (const item of newestFirst) {
+      const same = ["lat", "lng", "speed"].every((field) => Number(item[field]) === Number(row[field]));
+      if (!same) break;
+      minutes.add(Math.floor(Date.parse(item.serverTime) / MINUTE));
+    }
+    return minutes.size >= GPS_STUCK_MINUTES;
+  } catch {
+    return false;
   }
 }
 

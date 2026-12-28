@@ -5,7 +5,7 @@ import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { cn } from "@/lib/utils";
 import type { DashcamCab } from "@/services/dashcamService";
-import { CameraChip, Chip, EngineChip, StateMessage } from "./DashcamParts";
+import { CameraChip, Chip, EngineChip, GpsChip, StateMessage } from "./DashcamParts";
 import { formatAgo, motionLabel, sortCabs } from "./dashcamFormat";
 
 type Filter = "all" | "on" | "offline";
@@ -41,6 +41,7 @@ function CabRow({ cab, selected, onSelect }: { cab: DashcamCab; selected: boolea
           <>
             {status.online && <EngineChip status={status} />}
             <CameraChip status={status} />
+            <GpsChip status={status} />
             {motion && <Chip tone={status.motion === "moving" ? "good" : "muted"}>{motion}</Chip>}
           </>
         ) : (

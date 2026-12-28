@@ -91,6 +91,8 @@ export type DashcamStatus = {
   engine: EngineState;
   motion: MotionState | null;
   motionSince: string | null;
+  /** TraqCare keeps repeating this camera's last position and speed. */
+  gpsStuck: boolean;
   speed: number | null;
   voltage: number | null;
   power: boolean | null;
@@ -326,9 +328,6 @@ export const stopDashcamStream = (cab: CabRef, mode: "live" | "playback") =>
 
 /** A new live player link. Always ask for a fresh one; links expire. */
 export async function getVehicleDashcamPlayerUrl(cab: CabRef): Promise<DashcamPlayerSession> {
-  if (cab.schoolId == null) {
-    throw new Error("This cab has no school, so its camera cannot be opened. Add a school to the driver first.");
-  }
   const session = await traqcareRequest<DashcamPlayerSession>("vehicle-player", {
     params: { driverId: cab.driverId, schoolId: cab.schoolId },
   });

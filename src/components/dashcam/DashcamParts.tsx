@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
 import type { LucideIcon } from "lucide-react";
-import { Loader2, Power, Wifi, WifiOff } from "lucide-react";
+import { Loader2, MapPinOff, Power, Wifi, WifiOff } from "lucide-react";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { cn } from "@/lib/utils";
@@ -65,6 +65,14 @@ export function CameraChip({ status }: { status: DashcamStatus }) {
       Camera offline
     </Chip>
   );
+}
+
+export function GpsChip({ status }: { status: DashcamStatus }) {
+  return status.gpsStuck ? (
+    <Chip tone="warn" icon={MapPinOff}>
+      GPS not working
+    </Chip>
+  ) : null;
 }
 
 /** One place for every loading, empty and error message on this page. */

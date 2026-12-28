@@ -13,7 +13,7 @@ export default async function handler(req, res) {
     return;
   }
   const driverId = Number(req.query?.driverId);
-  const schoolId = Number(req.query?.schoolId);
+  const schoolId = req.query?.schoolId ? Number(req.query.schoolId) : null;
   const studentId = req.query?.studentId ? Number(req.query.studentId) : null;
   const result = await vehiclePlayerPayload({
     authorization: req.headers.authorization || "",
@@ -34,9 +34,8 @@ export async function vehiclePlayerPayload({
   schoolId,
   studentId,
 }) {
-  if (!Number.isInteger(driverId) || !Number.isInteger(schoolId)) {
-    return { status: 400, body: { error: "driverId and schoolId are required" } };
-  }
+  const missingIds = { status: 400, body: { error: "driverId and schoolId are required" } };
+  if (!Number.isInteger(driverId) || (schoolId !== null && !Number.isInteger(schoolId))) return missingIds;
   const jwt = authorization.startsWith("Bearer ") ? authorization.slice(7).trim() : "";
   if (!jwt) return { status: 401, body: { error: "Sign in required" } };
 
@@ -45,14 +44,13 @@ export async function vehiclePlayerPayload({
     if (!user) return { status: 401, body: { error: "Sign in required" } };
     const reader = serviceKey || jwt;
     const userJwt = serviceKey ? null : jwt;
-    const access = await callerCanWatch({
-      key: reader,
-      userJwt,
-      userId: user.id,
-      schoolId,
-      studentId,
-      driverId,
-    });
+    // Admins may open every cab, also one whose driver has no school yet. For
+    // everyone else access is per school.
+    const admin = await isAdmin({ key: reader, userJwt, userId: user.id });
+    if (schoolId === null && !admin) return missingIds;
+    const access = admin
+      ? "staff"
+      : await callerCanWatch({ key: reader, userJwt, userId: user.id, schoolId, studentId, driverId });
     if (!access) return { status: 403, body: { error: "Dashcam access denied" } };
     // Staff watch from the admin panel: always on, with audio.
     const isStaff = access === "staff";
@@ -73,7 +71,7 @@ export async function vehiclePlayerPayload({
     }
     const servesSchool = Array.isArray(driver.schools_serving)
       && driver.schools_serving.map(Number).includes(schoolId);
-    if (!servesSchool) return { status: 403, body: { error: "Dashcam access denied" } };
+    if (!admin && !servesSchool) return { status: 403, body: { error: "Dashcam access denied" } };
 
     // Parents need the school switch and this cab's switch, both on.
     if (!isStaff) {
@@ -142,6 +140,11 @@ export async function getUser(jwt) {
   const user = await response.json();
   if (!/^[0-9a-f-]{36}$/i.test(user.id || "")) return null;
   return user;
+}
+
+export async function isAdmin({ key, userJwt, userId }) {
+  const roles = await restGet(key, `user_roles?select=role&user_id=eq.${userId}`, userJwt);
+  return roles[0]?.role === "master_admin" || roles[0]?.role === "admin";
 }
 
 /** Returns "staff", "parent", or null when the caller may not watch. */
