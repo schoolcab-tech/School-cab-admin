@@ -40,7 +40,9 @@ function traqcareLivePlugin(env: Record<string, string>): Plugin {
         apiKey: env.TRAQCARE_API_KEY,
         serviceKey: env.SUPABASE_SERVICE_ROLE_KEY,
         driverId: Number(params.searchParams.get("driverId")),
-        schoolId: Number(params.searchParams.get("schoolId")),
+        schoolId: params.searchParams.get("schoolId")
+          ? Number(params.searchParams.get("schoolId"))
+          : null,
         studentId: params.searchParams.get("studentId")
           ? Number(params.searchParams.get("studentId"))
           : null,

@@ -7,7 +7,7 @@ import type { LucideIcon } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import type { DashcamCab, DashcamToday } from "@/services/dashcamService";
-import { CameraChip, Chip, EngineChip } from "./DashcamParts";
+import { CameraChip, Chip, EngineChip, GpsChip } from "./DashcamParts";
 import { formatAgo, formatDateTime, formatTime, motionLabel } from "./dashcamFormat";
 
 function Stat({ icon: Icon, label, value, note }: { icon: LucideIcon; label: string; value: string; note?: string }) {
@@ -56,6 +56,9 @@ function cabProblem(cab: DashcamCab): string | null {
     return `No signal since ${formatDateTime(status.lastUpdate)}, so we cannot tell if the engine is on. The cab is probably parked with the engine off, or has no mobile network.`;
   }
   if (status.power === false) return "The camera has lost power from the cab and is running on its own battery.";
+  if (status.gpsStuck) {
+    return "The camera is online, but TraqCare keeps getting the same old location and speed from it. Ask TraqCare to check its GPS and clock. If the date on the video is wrong, look for its recordings under that date.";
+  }
   if (status.engine === "unknown") {
     return "The camera is switched on but is not sending engine or GPS readings, so the location may be old. The engine is probably running. If this lasts more than a few minutes, have the camera's GPS and wiring checked.";
   }
@@ -69,10 +72,23 @@ type TodayQuery = {
   refetch: () => Promise<void>;
 };
 
+const GPS_NOT_WORKING = { value: "Not reliable", note: "GPS not working" };
+
+function distanceToday({ data, isLoading, error }: TodayQuery) {
+  const value = data ? `${data.distanceKm.toFixed(1)} km` : isLoading ? "Loading…" : "Not available";
+  if (error) return { value, note: error.message };
+  if (!data) return { value };
+  return {
+    value,
+    note: data.firstEngineOn ? `Engine first on at ${formatTime(data.firstEngineOn)}` : "Engine not started today",
+  };
+}
+
 export function DashcamOverview({ cab, today }: { cab: DashcamCab; today: TodayQuery }) {
   const { status } = cab;
   const problem = cabProblem(cab);
   const motion = status ? motionLabel(status) : null;
+  const gpsStuck = status?.gpsStuck === true;
   const wasLive = status?.online ? undefined : "Last known";
 
   return (
@@ -96,6 +112,7 @@ export function DashcamOverview({ cab, today }: { cab: DashcamCab; today: TodayQ
           {status && (
             <div className="flex flex-wrap items-center gap-2">
               {motion && <Chip tone={status.motion === "moving" ? "good" : "muted"}>{motion}</Chip>}
+              <GpsChip status={status} />
               <CameraChip status={status} />
               <EngineChip status={status} large />
             </div>
@@ -113,8 +130,12 @@ export function DashcamOverview({ cab, today }: { cab: DashcamCab; today: TodayQ
           <Stat
             icon={Gauge}
             label="Speed"
-            value={status?.speed != null ? `${Math.round(status.speed)} km/h` : "No live speed"}
-            note={today.data?.maxSpeed ? `Top today ${Math.round(today.data.maxSpeed)} km/h` : undefined}
+            {...(gpsStuck
+              ? GPS_NOT_WORKING
+              : {
+                  value: status?.speed != null ? `${Math.round(status.speed)} km/h` : "No live speed",
+                  note: today.data?.maxSpeed ? `Top today ${Math.round(today.data.maxSpeed)} km/h` : undefined,
+                })}
           />
           <Stat
             icon={Plug}
@@ -131,21 +152,7 @@ export function DashcamOverview({ cab, today }: { cab: DashcamCab; today: TodayQ
           <Stat
             icon={Route}
             label="Distance today"
-            value={
-              today.data
-                ? `${today.data.distanceKm.toFixed(1)} km`
-                : today.isLoading
-                  ? "Loading…"
-                  : "Not available"
-            }
-            note={
-              today.error?.message ??
-              (today.data?.firstEngineOn
-                ? `Engine first on at ${formatTime(today.data.firstEngineOn)}`
-                : today.data
-                  ? "Engine not started today"
-                  : undefined)
-            }
+            {...(gpsStuck ? GPS_NOT_WORKING : distanceToday(today))}
           />
         </div>
       </CardContent>
@@ -163,13 +170,16 @@ export function DashcamLocation({ cab, today }: { cab: DashcamCab; today: TodayQ
         <div className="flex flex-wrap items-center justify-between gap-2 text-sm">
           <p className="flex min-w-0 items-start gap-1.5">
             <MapPin className="mt-0.5 h-4 w-4 shrink-0 text-muted-foreground" />
+            {status?.gpsStuck && "Old location: "}
             {status?.address || (hasPosition ? "Address not available" : "No location received")}
           </p>
           <div className="flex flex-wrap gap-2">
-            <Button variant="ghost" size="sm" onClick={() => today.refetch()} disabled={today.isLoading}>
-              <RefreshCw className={`mr-2 h-4 w-4 ${today.isLoading ? "animate-spin" : ""}`} />
-              Update today's route
-            </Button>
+            {!status?.gpsStuck && (
+              <Button variant="ghost" size="sm" onClick={() => today.refetch()} disabled={today.isLoading}>
+                <RefreshCw className={`mr-2 h-4 w-4 ${today.isLoading ? "animate-spin" : ""}`} />
+                Update today's route
+              </Button>
+            )}
             {hasPosition && (
               <Button variant="outline" size="sm" asChild>
                 <a
@@ -197,7 +207,7 @@ export function DashcamLocation({ cab, today }: { cab: DashcamCab; today: TodayQ
               url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
             />
             <Follow lat={status.lat} lng={status.lng} />
-            {today.data && today.data.track.length > 1 && (
+            {!status.gpsStuck && today.data && today.data.track.length > 1 && (
               <Polyline positions={today.data.track} pathOptions={{ color: "#2563eb", weight: 4, opacity: 0.6 }} />
             )}
             <Marker position={[status.lat, status.lng]} icon={cabIcon(status.heading ?? 0)} />
