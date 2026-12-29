@@ -1,3 +1,4 @@
+import { useEffect, useState } from "react";
 import { DashboardLayout } from "@/components/DashboardLayout";
 import { PageTitle } from "@/components/layout/PageTitle";
 import { Badge } from "@/components/ui/badge";
@@ -11,6 +12,7 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
+import { Input } from "@/components/ui/input";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import {
   AlertDialog,
@@ -38,6 +40,7 @@ import {
   MessageSquare,
   Phone,
   School,
+  Search,
   Trash2,
   User,
   Users,
@@ -45,19 +48,62 @@ import {
 import { format } from "date-fns";
 import { toast } from "sonner";
 import { ExportButton } from "@/components/ExportButton";
+import { TablePagination } from "@/components/tables/TablePagination";
+import { filterContactResponses, filterLeadBookings } from "@/lib/websiteLeadsSearch";
+
+const ROWS_PER_PAGE = 50;
+const REFRESH_MS = 60_000;
+
+// The rows of one page. The page is clamped, so deleting the last row of the last page steps back.
+function paginate<T>(rows: T[], wantedPage: number) {
+  const page = Math.min(wantedPage, Math.max(1, Math.ceil(rows.length / ROWS_PER_PAGE)));
+  return { page, rows: rows.slice((page - 1) * ROWS_PER_PAGE, page * ROWS_PER_PAGE) };
+}
 
 export default function WebsiteLeadsPage() {
   const {
-    data: contactResponses = [],
-    isLoading: isLoadingContact,
-    error: contactError,
+    data: contactData,
+    error: contactLoadError,
+    refetch: refetchContacts,
   } = useContactFormResponses();
 
   const {
-    data: leadBookings = [],
-    isLoading: isLoadingLeads,
-    error: leadsError,
+    data: bookingData,
+    error: bookingLoadError,
+    refetch: refetchBookings,
   } = useLeadBookings();
+
+  // Spinner and error only before the first load: a background refresh keeps the rows on screen.
+  const contactResponses = contactData ?? [];
+  const contactError = contactData ? null : contactLoadError;
+  const isLoadingContact = !contactData && !contactError;
+  const leadBookings = bookingData ?? [];
+  const leadsError = bookingData ? null : bookingLoadError;
+  const isLoadingLeads = !bookingData && !leadsError;
+
+  // New leads show up on their own: every minute while the page is visible, and on returning to it.
+  useEffect(() => {
+    const refresh = () => {
+      if (document.visibilityState !== "visible") return;
+      refetchContacts();
+      refetchBookings();
+    };
+    const timer = setInterval(refresh, REFRESH_MS);
+    window.addEventListener("focus", refresh);
+    return () => {
+      clearInterval(timer);
+      window.removeEventListener("focus", refresh);
+    };
+  }, [refetchContacts, refetchBookings]);
+
+  const [search, setSearch] = useState("");
+  const [bookingsPage, setBookingsPage] = useState(1);
+  const [contactPage, setContactPage] = useState(1);
+
+  const matchingBookings = filterLeadBookings(leadBookings, search);
+  const matchingContacts = filterContactResponses(contactResponses, search);
+  const bookings = paginate(matchingBookings, bookingsPage);
+  const contacts = paginate(matchingContacts, contactPage);
 
   const deleteContactMutation = useDeleteContactFormResponse();
   const deleteLeadMutation = useDeleteLeadBooking();
@@ -107,7 +153,7 @@ export default function WebsiteLeadsPage() {
               "Date",
             ]}
             rows={[
-              ...contactResponses.map((c) => [
+              ...matchingContacts.map((c) => [
                 "Contact",
                 c.full_name || "",
                 c.email || "",
@@ -117,7 +163,7 @@ export default function WebsiteLeadsPage() {
                 c.message || "",
                 formatDate(c.created_at),
               ]),
-              ...leadBookings.map((l) => [
+              ...matchingBookings.map((l) => [
                 "Booking",
                 l.parent_name || "",
                 "",
@@ -129,7 +175,7 @@ export default function WebsiteLeadsPage() {
               ]),
             ]}
             filename={`website-leads-${new Date().toISOString().split("T")[0]}`}
-            disabled={contactResponses.length === 0 && leadBookings.length === 0}
+            disabled={matchingContacts.length === 0 && matchingBookings.length === 0}
           />
         </div>
 
@@ -172,6 +218,21 @@ export default function WebsiteLeadsPage() {
           </Card>
         </div>
 
+        <div className="relative max-w-md">
+          <Search className="absolute left-3 top-1/2 transform -translate-y-1/2 h-4 w-4 text-muted-foreground" />
+          <Input
+            aria-label="Search website leads"
+            placeholder="Search by name, phone, school, address..."
+            value={search}
+            onChange={(e) => {
+              setSearch(e.target.value);
+              setBookingsPage(1);
+              setContactPage(1);
+            }}
+            className="pl-10"
+          />
+        </div>
+
         {/* Tabs */}
         <Tabs defaultValue="bookings" className="space-y-4">
           <TabsList>
@@ -179,14 +240,14 @@ export default function WebsiteLeadsPage() {
               <BookOpen className="h-4 w-4" />
               Booking Requests
               <Badge variant="secondary" className="ml-1">
-                {leadBookings.length}
+                {matchingBookings.length}
               </Badge>
             </TabsTrigger>
             <TabsTrigger value="contact" className="flex items-center gap-2">
               <MessageSquare className="h-4 w-4" />
               Contact Form
               <Badge variant="secondary" className="ml-1">
-                {contactResponses.length}
+                {matchingContacts.length}
               </Badge>
             </TabsTrigger>
           </TabsList>
@@ -210,6 +271,10 @@ export default function WebsiteLeadsPage() {
                   <div className="text-center py-8 text-muted-foreground">
                     No booking requests yet
                   </div>
+                ) : matchingBookings.length === 0 ? (
+                  <div className="text-center py-8 text-muted-foreground">
+                    No booking requests match "{search.trim()}"
+                  </div>
                 ) : (
                   <Table>
                     <TableHeader>
@@ -225,7 +290,7 @@ export default function WebsiteLeadsPage() {
                       </TableRow>
                     </TableHeader>
                     <TableBody>
-                      {leadBookings.map((lead) => (
+                      {bookings.rows.map((lead) => (
                         <TableRow key={lead.id}>
                           <TableCell>
                             <div className="flex items-center gap-2">
@@ -329,6 +394,15 @@ export default function WebsiteLeadsPage() {
                     </TableBody>
                   </Table>
                 )}
+                {!isLoadingLeads && !leadsError && (
+                  <TablePagination
+                    page={bookings.page}
+                    pageSize={ROWS_PER_PAGE}
+                    total={matchingBookings.length}
+                    itemLabel="booking requests"
+                    onPageChange={setBookingsPage}
+                  />
+                )}
               </CardContent>
             </Card>
           </TabsContent>
@@ -352,6 +426,10 @@ export default function WebsiteLeadsPage() {
                   <div className="text-center py-8 text-muted-foreground">
                     No contact form responses yet
                   </div>
+                ) : matchingContacts.length === 0 ? (
+                  <div className="text-center py-8 text-muted-foreground">
+                    No contact form responses match "{search.trim()}"
+                  </div>
                 ) : (
                   <Table>
                     <TableHeader>
@@ -367,7 +445,7 @@ export default function WebsiteLeadsPage() {
                       </TableRow>
                     </TableHeader>
                     <TableBody>
-                      {contactResponses.map((contact) => (
+                      {contacts.rows.map((contact) => (
                         <TableRow key={contact.id}>
                           <TableCell>
                             <div className="flex items-center gap-2">
@@ -458,6 +536,15 @@ export default function WebsiteLeadsPage() {
                       ))}
                     </TableBody>
                   </Table>
+                )}
+                {!isLoadingContact && !contactError && (
+                  <TablePagination
+                    page={contacts.page}
+                    pageSize={ROWS_PER_PAGE}
+                    total={matchingContacts.length}
+                    itemLabel="responses"
+                    onPageChange={setContactPage}
+                  />
                 )}
               </CardContent>
             </Card>
