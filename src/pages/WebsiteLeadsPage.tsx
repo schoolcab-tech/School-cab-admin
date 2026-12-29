@@ -102,26 +102,29 @@ export default function WebsiteLeadsPage() {
               "Email",
               "Phone",
               "School",
+              "Address",
               "Message",
               "Date",
             ]}
             rows={[
-              ...contactResponses.map((c: any) => [
+              ...contactResponses.map((c) => [
                 "Contact",
-                c.name || "",
+                c.full_name || "",
                 c.email || "",
-                c.phone || "",
-                "",
+                c.phone_number || "",
+                c.school || "",
+                c.address || "",
                 c.message || "",
                 formatDate(c.created_at),
               ]),
-              ...leadBookings.map((l: any) => [
+              ...leadBookings.map((l) => [
                 "Booking",
-                l.parent_name || l.name || "",
-                l.email || "",
-                l.phone || "",
-                l.school_name || "",
-                l.notes || "",
+                l.parent_name || "",
+                "",
+                l.phone_number || "",
+                l.school || "",
+                l.current_address || "",
+                l.special_instructions || "",
                 formatDate(l.created_at),
               ]),
             ]}
@@ -356,6 +359,8 @@ export default function WebsiteLeadsPage() {
                         <TableHead>Name</TableHead>
                         <TableHead>Email</TableHead>
                         <TableHead>Phone</TableHead>
+                        <TableHead>School</TableHead>
+                        <TableHead>Address</TableHead>
                         <TableHead>Message</TableHead>
                         <TableHead>Date</TableHead>
                         <TableHead className="text-right">Actions</TableHead>
@@ -373,15 +378,19 @@ export default function WebsiteLeadsPage() {
                             </div>
                           </TableCell>
                           <TableCell>
-                            <div className="flex items-center gap-2">
-                              <Mail className="h-4 w-4 text-muted-foreground" />
-                              <a
-                                href={`mailto:${contact.email}`}
-                                className="text-primary hover:underline"
-                              >
-                                {contact.email}
-                              </a>
-                            </div>
+                            {contact.email ? (
+                              <div className="flex items-center gap-2">
+                                <Mail className="h-4 w-4 text-muted-foreground" />
+                                <a
+                                  href={`mailto:${contact.email}`}
+                                  className="text-primary hover:underline"
+                                >
+                                  {contact.email}
+                                </a>
+                              </div>
+                            ) : (
+                              "-"
+                            )}
                           </TableCell>
                           <TableCell>
                             <div className="flex items-center gap-2">
@@ -395,8 +404,18 @@ export default function WebsiteLeadsPage() {
                             </div>
                           </TableCell>
                           <TableCell>
-                            <p className="max-w-[300px] truncate" title={contact.message}>
-                              {contact.message}
+                            <p className="max-w-[150px] truncate" title={contact.school ?? undefined}>
+                              {contact.school || "-"}
+                            </p>
+                          </TableCell>
+                          <TableCell>
+                            <p className="max-w-[200px] truncate" title={contact.address ?? undefined}>
+                              {contact.address || "-"}
+                            </p>
+                          </TableCell>
+                          <TableCell>
+                            <p className="max-w-[300px] truncate" title={contact.message ?? undefined}>
+                              {contact.message || "-"}
                             </p>
                           </TableCell>
                           <TableCell>

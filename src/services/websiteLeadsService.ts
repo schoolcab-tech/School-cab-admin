@@ -3,9 +3,11 @@ import { supabase } from "@/integrations/supabase/client";
 export interface ContactFormResponse {
   id: string;
   full_name: string;
-  email: string;
+  email: string | null;
   phone_number: string;
-  message: string;
+  address: string | null;
+  school: string | null;
+  message: string | null;
   created_at: string;
 }
 
