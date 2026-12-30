@@ -23,3 +23,6 @@ verify_jwt = false
 
 [functions.website-enquiry-telecrm]
 verify_jwt = false
+
+[functions.website-call-now]
+verify_jwt = false

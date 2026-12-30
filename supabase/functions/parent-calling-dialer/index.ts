@@ -439,7 +439,7 @@ async function paymentReminders(force: boolean, onlyPhone: string | null, retryB
     if (calls >= maxPerRun) { skip("waiting_run_limit"); continue; }
 
     const enc = encodeURIComponent(phone);
-    const [dnc, recent, queued] = await Promise.all([
+    const [dnc, recent, queued, swept] = await Promise.all([
       db.get(`parent_calling_leads?select=id&phone=eq.${enc}&outcome_tag=eq.do_not_call&limit=1`),
       // Talked to (or rung) in the last 4 hours: leave it for tomorrow.
       force ? Promise.resolve([]) : db.get(
@@ -451,8 +451,11 @@ async function paymentReminders(force: boolean, onlyPhone: string | null, retryB
           encodeURIComponent(new Date(now.getTime() + 3_600_000).toISOString())
         }))&limit=1`,
       ),
+      // The daily sweep already called this parent today: one call a day across all runs.
+      force ? Promise.resolve([]) : db.get(`parent_calling_sweep?select=id&sweep_date=eq.${today}&phone=eq.${enc}&limit=1`),
     ]);
     if (dnc.length) { skip("skipped_dnc"); continue; }
+    if (swept.length) { skip("skipped_swept_today"); continue; }
     if (recent.length) { skip("skipped_called_last_4h"); continue; }
     if (queued.length) { skip("skipped_followup_due"); continue; }
 
@@ -534,6 +537,223 @@ async function paymentReminders(force: boolean, onlyPhone: string | null, retryB
   return json({ ok: true, mode: "payment_reminder", at: istString(), dryRun, enabled, candidates: leads.length, calls, results });
 }
 
+// ---------- Daily sweep (mode name "sunday_sweep" kept) ----------
+// POST {"mode": "sunday_sweep"} (cron "parent-calling-sunday-sweep", every day from 10:30 IST,
+// every 5 minutes). Calls every lead that can be called, at most once a day:
+//   - skipped: do not call, not interested, paid or "says paid", not serviceable, test
+//     numbers, invalid numbers, and anyone already called today by another run;
+//   - waits for snoozes (payment_reminder_snooze_until) and booked follow-ups / callbacks;
+//   - payment reminders stop at PAYMENT_REMINDER_MAX (default 7) and count towards it;
+//     other calls stop after SWEEP_MAX_CALLS (default 10) sweep calls in all;
+//   - flow: payment reminder for unpaid leads that were sent the link or tagged hot;
+//     otherwise a normal follow-up call (or a cold call if we never spoke).
+// SWEEP_MAX_PER_RUN calls per run (default 10, so Sarvam's channel limit is not hit).
+// When the first round is done, from 16:00 IST: one retry for each number that was busy.
+// A Sarvam error stops the run (402 Insufficient Balance: the sweep stops for the day).
+// Optional secrets: SWEEP_ENABLED ("false" turns it off), SWEEP_EXCLUDE_PHONES (comma list).
+const SWEEP_TEST_PHONES = ["+919060438347", "+919560029986"];
+
+async function sundaySweep(force: boolean, onlyPhone: string | null): Promise<Response> {
+  const now = new Date();
+  const today = istDate(now);
+  const out = (extra: Row) => json({ ok: true, mode: "sunday_sweep", at: istString(), sweep_date: today, ...extra });
+  if (env("SWEEP_ENABLED").toLowerCase() === "false" && !(force && onlyPhone)) return out({ skipped: "SWEEP_ENABLED is false" });
+  if (!force && !inFollowupWindow(now)) return out({ skipped: "outside 10:00–20:30 IST" });
+  const missing = [
+    "SARVAM_API_KEY", "SARVAM_ORG_ID", "SARVAM_WORKSPACE_ID", "SARVAM_APP_ID",
+    "SARVAM_APP_VERSION", "SARVAM_CONNECTION_ID", "SARVAM_AGENT_PHONE_NUMBER",
+  ].filter((k) => !env(k));
+  if (missing.length) return json({ error: `Missing secrets: ${missing.join(", ")}` }, 500);
+
+  const dayStart = encodeURIComponent(`${today}T00:00:00+05:30`);
+  const maxPerRun = Number(env("SWEEP_MAX_PER_RUN") || "10") || 10;
+  const openingLineVar = env("OPENING_LINE_VAR").toLowerCase() === "true";
+  const exclude = new Set([
+    ...SWEEP_TEST_PHONES,
+    ...env("SWEEP_EXCLUDE_PHONES").split(",").map((p) => normalizePhone(p) ?? "").filter(Boolean),
+  ]);
+
+  // A 402 earlier today: stop for the day (top up, then delete the failed row or run with force).
+  const stopped = await db.get(
+    `parent_calling_sweep?select=id,error&sweep_date=eq.${today}&status=eq.failed&error=ilike.*402*&limit=1`,
+  );
+  if (stopped.length && !force) return out({ skipped: "stopped_insufficient_balance", error: stopped[0].error });
+
+  const maxReminders = Number(env("PAYMENT_REMINDER_MAX") || "7") || 7;
+  const maxSweepCalls = Number(env("SWEEP_MAX_CALLS") || "10") || 10;
+  const [leads, sweepRows, todaysCalls, sweepCounts, openFollowups] = await Promise.all([
+    db.get(
+      "parent_calling_leads?select=id,phone,parent_name,child_name,outcome_tag,lead_status,follow_up_status,link_sent_at,payment_status," +
+        "payment_reminder_count,payment_reminder_snooze_until" +
+        "&deleted_at=is.null&order=created_at.asc&limit=5000" +
+        (onlyPhone ? `&phone=eq.${encodeURIComponent(onlyPhone)}` : ""),
+    ),
+    db.get(`parent_calling_sweep?select=phone,kind,status,attempt_id&sweep_date=eq.${today}&limit=10000`),
+    db.get(
+      `parent_calling_calls?select=phone,attempt_id,connectivity_status,raw_payload->webhook_config->metadata->>source` +
+        `&created_at=gte.${dayStart}&deleted_at=is.null&limit=10000`,
+    ),
+    // One row per phone: sweep calls placed on any day (view parent_calling_sweep_counts).
+    db.get("parent_calling_sweep_counts?select=phone,calls&limit=10000"),
+    db.get("parent_calling_followups?select=phone,due_at&status=in.(pending,calling)&limit=10000"),
+  ]);
+  const sweepCallsByPhone = new Map(sweepCounts.map((r) => [r.phone, Number(r.calls ?? 0)]));
+  const followupPhones = new Set(openFollowups.map((r) => r.phone));
+  const swept = new Set(sweepRows.filter((r) => r.kind === "first").map((r) => r.phone));
+  const retried = new Set(sweepRows.filter((r) => r.kind === "busy_retry").map((r) => r.phone));
+  const calledToday = new Set(todaysCalls.filter((c) => c.source !== "sunday_sweep").map((c) => c.phone));
+  const statusByAttempt = new Map(todaysCalls.map((c) => [c.attempt_id, c.connectivity_status]));
+
+  // Hot = the lead is tagged hot, or any call with this parent was tagged hot.
+  const hotPhones = new Set<string>(
+    (await db.get("parent_calling_calls?select=phone&outcome_tag=eq.hot_link_sent&deleted_at=is.null&limit=10000"))
+      .map((r) => r.phone),
+  );
+
+  type Pick = { lead: Row; phone: string; flow: "payment_reminder" | "followup" | "cold"; kind: "first" | "busy_retry" };
+  const skipped: Record<string, number> = {};
+  const skip = (reason: string) => { skipped[reason] = (skipped[reason] ?? 0) + 1; };
+  const firstRound: Pick[] = [];
+  const retryRound: Pick[] = [];
+  const memCounts = new Map<string, number>();
+  for (const l of leads) {
+    const phone = normalizePhone(String(l.phone ?? ""));
+    if (!phone) { skip("invalid_number"); continue; }
+    if (exclude.has(phone)) { skip("test_number"); continue; }
+    if (l.outcome_tag === "do_not_call" || l.lead_status === "do_not_call") { skip("do_not_call"); continue; }
+    if (l.lead_status === "not_interested") { skip("not_interested"); continue; }
+    if (l.payment_status === "paid" || l.follow_up_status === "converted") { skip("paid"); continue; }
+    if (l.payment_status === "pending") { skip("says_paid"); continue; }
+    if (l.outcome_tag === "not_serviceable") { skip("not_serviceable"); continue; }
+    const paymentOpen = !l.payment_status || l.payment_status === "not_paid";
+    const payFlow = paymentOpen && (l.follow_up_status === "link_sent" || l.follow_up_status === "reminded" ||
+      l.outcome_tag === "hot_link_sent" || hotPhones.has(l.phone));
+    const pick: Pick = { lead: l, phone, flow: payFlow ? "payment_reminder" : "followup", kind: "first" };
+    if (!swept.has(phone)) {
+      if (!force && l.payment_reminder_snooze_until && istDate(new Date(l.payment_reminder_snooze_until)) > today) {
+        skip("snoozed_callback_date"); continue;
+      }
+      if (followupPhones.has(phone)) { skip("followup_or_callback_booked"); continue; }
+      if (payFlow && Number(l.payment_reminder_count ?? 0) >= maxReminders) { skip("payment_reminder_cap"); continue; }
+      if (!payFlow && (sweepCallsByPhone.get(phone) ?? 0) >= maxSweepCalls) { skip("sweep_call_cap"); continue; }
+    }
+    if (swept.has(phone)) {
+      // Already called in this sweep: one retry if that call was busy.
+      const first = sweepRows.find((r) => r.phone === phone && r.kind === "first");
+      if (!retried.has(phone) && first?.status === "called" && statusByAttempt.get(first.attempt_id) === "busy") {
+        retryRound.push({ ...pick, kind: "busy_retry" });
+      } else skip("done_today");
+      continue;
+    }
+    if (calledToday.has(phone)) { skip("called_today_already"); continue; }
+    firstRound.push(pick);
+  }
+
+  const { hour } = istParts(now);
+  const queue = firstRound.length ? firstRound : hour >= 16 || force ? retryRound : [];
+  const results: Row[] = [];
+  let calls = 0;
+  let stopReason: string | null = null;
+  for (const p of queue) {
+    if (calls >= maxPerRun) break;
+    // Claim: one row per number, Sunday and kind (unique), so parallel runs never double-call.
+    try {
+      await db.send("parent_calling_sweep", "POST", {
+        sweep_date: today, phone: p.phone, lead_id: p.lead.id, flow: p.flow, kind: p.kind, status: "calling",
+      });
+    } catch {
+      continue; // claimed by another run
+    }
+    calls++;
+    const enc = encodeURIComponent(p.phone);
+    const mem = (await db.get(
+      `parent_calling_memory?select=summary,call_count,full_name,last_variables&phone=eq.${enc}`,
+    ))[0] ?? {};
+    const parentName = firstName(String(p.lead.parent_name ?? mem.full_name ?? ""));
+    const childName = String(mem.last_variables?.child_name ?? p.lead.child_name ?? "");
+    let flow = p.flow;
+    if (flow === "followup" && !(Number(mem.call_count ?? 0) > 0 && String(mem.summary ?? "").trim())) flow = "cold";
+    try {
+      let attemptId: string;
+      if (flow === "payment_reminder") {
+        const opening = paymentReminderOpening(parentName, null);
+        attemptId = await placeCall(p.phone, {
+          parent_name: parentName,
+          child_name: childName,
+          lead_source: "",
+          call_purpose: "payment_reminder",
+          previous_call_summary: cleanNotes(String(mem.summary ?? "")),
+          call_count: String(mem.call_count ?? 0),
+          followup_reason: "",
+          is_followup: "no",
+          ...(openingLineVar ? { opening_line: opening } : {}),
+        }, {
+          source: "sunday_sweep", call_purpose: "payment_reminder", lead_id: p.lead.id,
+          sweep_kind: p.kind, parent_name: parentName,
+        }, opening);
+      } else {
+        const opening = flow === "followup" ? followupGreeting("sunday_sweep", parentName, String(mem.summary ?? "")) : null;
+        attemptId = await placeCall(p.phone, {
+          parent_name: parentName,
+          child_name: childName,
+          lead_source: "",
+          previous_call_summary: flow === "followup" ? String(mem.summary ?? "") : "",
+          call_count: String(mem.call_count ?? 0),
+          followup_reason: flow === "followup" ? "sunday_sweep" : "",
+          is_followup: flow === "followup" ? "yes" : "no",
+          ...(openingLineVar ? { opening_line: opening ?? COLD_GREETING } : {}),
+        }, { source: "sunday_sweep", lead_id: p.lead.id, sweep_kind: p.kind, sweep_flow: flow, parent_name: parentName }, opening);
+      }
+      await db.send(
+        `parent_calling_sweep?sweep_date=eq.${today}&phone=eq.${enc}&kind=eq.${p.kind}`,
+        "PATCH",
+        { status: "called", attempt_id: attemptId, flow },
+      );
+      if (flow === "payment_reminder") {
+        // Counts towards the reminder cap; a busy retry does not count again.
+        await db.send(`parent_calling_leads?id=eq.${p.lead.id}`, "PATCH", {
+          last_payment_reminder_at: new Date().toISOString(),
+          payment_reminder_count: Number(p.lead.payment_reminder_count ?? 0) + (p.kind === "first" ? 1 : 0),
+        }).catch((e) => console.error("sweep reminder count", e));
+      }
+      results.push({ phone: p.phone, flow, kind: p.kind, status: "called", attemptId });
+    } catch (err) {
+      const message = err instanceof Error ? err.message : String(err);
+      console.error("Sunday sweep call failed", p.phone.slice(-4), message);
+      if (/Sarvam 429/.test(message)) {
+        // Too many calls at once: free the number for the next run and stop this one.
+        await db.send(`parent_calling_sweep?sweep_date=eq.${today}&phone=eq.${enc}&kind=eq.${p.kind}`, "DELETE", null)
+          .catch(() => {});
+        results.push({ phone: p.phone, status: "busy_channels_retry_next_run" });
+        stopReason = "sarvam_429_active_channels";
+        break;
+      }
+      await db.send(
+        `parent_calling_sweep?sweep_date=eq.${today}&phone=eq.${enc}&kind=eq.${p.kind}`,
+        "PATCH",
+        { status: "failed", error: message.slice(0, 500) },
+      ).catch(() => {});
+      results.push({ phone: p.phone, flow, status: "failed", error: message.slice(0, 300) });
+      if (/Sarvam 40[123]/.test(message) || /insufficient/i.test(message)) {
+        stopReason = `sarvam_error: ${message.slice(0, 200)}`;
+        break;
+      }
+    }
+  }
+
+  const byFlow = (list: Pick[]) =>
+    list.reduce((acc: Row, p) => ({ ...acc, [p.flow]: (acc[p.flow] ?? 0) + 1 }), {});
+  return out({
+    first_round_left: firstRound.length - results.filter((r) => r.kind === "first" && r.status === "called").length,
+    first_round_by_flow: byFlow(firstRound),
+    busy_retries_waiting: retryRound.length,
+    skipped,
+    calls,
+    stop: stopReason,
+    results,
+  });
+}
+
 // ---------- main ----------
 
 async function handle(req: Request): Promise<Response> {
@@ -557,6 +777,9 @@ async function handle(req: Request): Promise<Response> {
   if (reqBody?.mode === "send_link") {
     if (!force || !onlyPhone) return json({ error: "send_link needs force and only_phone" }, 400);
     return await sendCampaignLink(onlyPhone);
+  }
+  if (reqBody?.mode === "sunday_sweep") {
+    return await sundaySweep(force, onlyPhone);
   }
   if (reqBody?.mode === "payment_reminder") {
     const anyLead = force && !!onlyPhone && reqBody?.any_lead === true;
