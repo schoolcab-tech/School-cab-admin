@@ -666,6 +666,13 @@ async function handleFollowups(supabase: any, args: {
       } else out.skipped = "already_nudged";
     }
   }
+  // Sunday sweep calls (dialer mode "sunday_sweep") get no automatic retries: the sweep
+  // does its own single busy retry. A callback the parent asked for is still booked.
+  if (str(meta.source) === "sunday_sweep" && reason !== "callback_requested") {
+    out.scheduled = null;
+    out.skipped = "sunday_sweep";
+    return out;
+  }
   if (!reason || !dueAt) {
     out.scheduled = null;
     return out;
@@ -1071,7 +1078,7 @@ serve(async (req) => {
 
   // Memory + next follow-up, for calls placed by parent-calling-dialer.
   let followup: FollowupResult | null = null;
-  const instantOutbound = ["sheet_auto_dialer", "followup_dialer", "payment_reminder_dialer"].includes(str(meta.source) ?? "") ||
+  const instantOutbound = ["sheet_auto_dialer", "followup_dialer", "payment_reminder_dialer", "sunday_sweep"].includes(str(meta.source) ?? "") ||
     isTest;
   if (phone && instantOutbound) {
     try {
